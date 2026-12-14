@@ -1,0 +1,464 @@
+{
+ "_readme": "Every picture is loaded by the file name here. To swap in a redraw, save it with the same name. Sizes below are in art pixels (the 1x size). A redraw can be 2x, 3x or 4x: the app measures each picture and scales it to fit. Room pictures set the canvas size: if day.png is 360x780 the whole app draws at 2x detail.",
+ "canvas": [
+  180,
+  390
+ ],
+ "rooms": {
+  "day": "rooms/day.png",
+  "evening": "rooms/evening.png",
+  "night": "rooms/night.png",
+  "rain": "rooms/rain.png",
+  "christmas": "rooms/christmas.png"
+ },
+ "sky": {
+  "day": "#7cc6ee",
+  "evening": "#5e4f94",
+  "night": "#0c1230",
+  "rain": "#636d7b",
+  "christmas": "#141d46"
+ },
+ "soil": "#4a2e1e",
+ "pet_cell": [
+  60,
+  215
+ ],
+ "frame": [
+  60,
+  60
+ ],
+ "pet": {
+  "idle": {
+   "file": "pet/idle.png",
+   "frames": 3,
+   "ms": [
+    400,
+    400,
+    400
+   ],
+   "order": [
+    0,
+    1,
+    2,
+    1
+   ],
+   "loop": true,
+   "head": [
+    [
+     30,
+     18
+    ],
+    [
+     30,
+     18
+    ],
+    [
+     30,
+     18
+    ]
+   ],
+   "neck": [
+    [
+     29,
+     40
+    ],
+    [
+     29,
+     40
+    ],
+    [
+     29,
+     39
+    ]
+   ]
+  },
+  "wiggle": {
+   "file": "pet/wiggle.png",
+   "frames": 2,
+   "ms": [
+    140,
+    140
+   ],
+   "order": [
+    0,
+    1
+   ],
+   "loop": true,
+   "head": [
+    [
+     30,
+     19
+    ],
+    [
+     29,
+     19
+    ]
+   ],
+   "neck": [
+    [
+     29,
+     40
+    ],
+    [
+     29,
+     40
+    ]
+   ]
+  },
+  "blush": {
+   "file": "pet/blush.png",
+   "frames": 3,
+   "ms": [
+    400,
+    400,
+    400
+   ],
+   "order": [
+    0,
+    1,
+    2
+   ],
+   "loop": true,
+   "head": [
+    [
+     30,
+     18
+    ],
+    [
+     30,
+     18
+    ],
+    [
+     30,
+     18
+    ]
+   ],
+   "neck": [
+    [
+     29,
+     40
+    ],
+    [
+     29,
+     40
+    ],
+    [
+     29,
+     39
+    ]
+   ]
+  },
+  "rain": {
+   "file": "pet/rain.png",
+   "frames": 3,
+   "ms": [
+    350,
+    350,
+    700
+   ],
+   "order": [
+    0,
+    1,
+    2
+   ],
+   "loop": false,
+   "head": [
+    [
+     30,
+     21
+    ],
+    [
+     30,
+     21
+    ],
+    [
+     30,
+     21
+    ]
+   ],
+   "neck": [
+    [
+     29,
+     42
+    ],
+    [
+     29,
+     42
+    ],
+    [
+     29,
+     42
+    ]
+   ]
+  },
+  "dry": {
+   "file": "pet/dry.png",
+   "frames": 3,
+   "ms": [
+    600,
+    600,
+    600
+   ],
+   "order": [
+    1,
+    2
+   ],
+   "loop": true,
+   "head": [
+    [
+     30,
+     16
+    ],
+    [
+     30,
+     18
+    ],
+    [
+     30,
+     17
+    ]
+   ],
+   "neck": [
+    [
+     29,
+     37
+    ],
+    [
+     29,
+     37
+    ],
+    [
+     29,
+     37
+    ]
+   ]
+  },
+  "overwatered": {
+   "file": "pet/overwatered.png",
+   "frames": 3,
+   "ms": [
+    500,
+    500,
+    700
+   ],
+   "order": [
+    0,
+    1,
+    2
+   ],
+   "loop": true,
+   "head": [
+    [
+     30,
+     18
+    ],
+    [
+     30,
+     18
+    ],
+    [
+     30,
+     17
+    ]
+   ],
+   "neck": [
+    [
+     29,
+     37
+    ],
+    [
+     29,
+     37
+    ],
+    [
+     29,
+     37
+    ]
+   ]
+  },
+  "sleep": {
+   "file": "pet/sleep.png",
+   "frames": 3,
+   "ms": [
+    700,
+    700,
+    1200
+   ],
+   "order": [
+    0,
+    1,
+    2
+   ],
+   "loop": false,
+   "head": [
+    [
+     30,
+     21
+    ],
+    [
+     30,
+     24
+    ],
+    [
+     30,
+     24
+    ]
+   ],
+   "neck": [
+    [
+     29,
+     38
+    ],
+    [
+     29,
+     39
+    ],
+    [
+     29,
+     39
+    ]
+   ]
+  }
+ },
+ "night_tint": [
+  18,
+  22,
+  60,
+  0.32
+ ],
+ "overlays": {
+  "hat": {
+   "file": "extras/hat.png",
+   "size": [
+    17,
+    12
+   ],
+   "attach": "head",
+   "dx": -8,
+   "dy": -9
+  },
+  "scarf": {
+   "file": "extras/scarf.png",
+   "size": [
+    24,
+    8
+   ],
+   "attach": "neck",
+   "dx": -12,
+   "dy": -5
+  }
+ },
+ "bubbles": {
+  "heart": {
+   "file": "extras/bubble_heart.png",
+   "size": [
+    20,
+    19
+   ]
+  },
+  "envelope": {
+   "file": "extras/bubble_envelope.png",
+   "size": [
+    20,
+    19
+   ]
+  },
+  "feed": {
+   "file": "extras/bubble_feed.png",
+   "size": [
+    20,
+    19
+   ]
+  },
+  "light": {
+   "file": "extras/bubble_light.png",
+   "size": [
+    20,
+    19
+   ]
+  },
+  "repot": {
+   "file": "extras/bubble_repot.png",
+   "size": [
+    20,
+    19
+   ]
+  }
+ },
+ "bubble_at": [
+  38,
+  1
+ ],
+ "ui": {
+  "meter": {
+   "file": "ui/meter.png",
+   "at": [
+    46,
+    26
+   ],
+   "size": [
+    88,
+    16
+   ],
+   "bar": [
+    62,
+    32,
+    127,
+    35
+   ]
+  },
+  "label_at": [
+   90,
+   46
+  ],
+  "buttons": [
+   {
+    "id": "care",
+    "file": "ui/btn_care.png",
+    "c": [
+     30,
+     343
+    ]
+   },
+   {
+    "id": "notes",
+    "file": "ui/btn_notes.png",
+    "c": [
+     70,
+     343
+    ]
+   },
+   {
+    "id": "wardrobe",
+    "file": "ui/btn_wardrobe.png",
+    "c": [
+     110,
+     343
+    ]
+   },
+   {
+    "id": "menu",
+    "file": "ui/btn_menu.png",
+    "c": [
+     150,
+     343
+    ]
+   }
+  ],
+  "button_size": [
+   27,
+   27
+  ],
+  "badge": {
+   "file": "ui/badge.png",
+   "size": [
+    9,
+    9
+   ],
+   "at": [
+    76,
+    328
+   ]
+  }
+ }
+}

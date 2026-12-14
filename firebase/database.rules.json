@@ -1,0 +1,25 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "devices": {
+      "$id": {
+        ".read": "auth != null && $id.length >= 16",
+        ".write": "auth != null && $id.length >= 16",
+        "water": {
+          "req": {
+            ".validate": "newData.hasChildren(['n', 'target', 'maxSecs', 'at']) && newData.child('n').isNumber() && newData.child('target').isNumber() && newData.child('target').val() >= 10 && newData.child('target').val() <= 95 && newData.child('maxSecs').isNumber() && newData.child('maxSecs').val() >= 1 && newData.child('maxSecs').val() <= 30 && newData.child('at').val() == now"
+          }
+        },
+        "notes": {
+          "$note": {
+            "text": { ".validate": "newData.isString() && newData.val().length <= 500" }
+          }
+        },
+        "history": {
+          "$slot": { ".validate": "$slot.matches(/^s[0-9]{1,3}$/)" }
+        }
+      }
+    }
+  }
+}
