@@ -1,4 +1,4 @@
-// Draws the mushroom home, the pet, outfits, bubbles and the pixel UI into one canvas.
+// Draws the mushroom home, the pet, bubbles and the pixel UI into one canvas.
 // Works in the browser and in Node (tools/render-test.mjs passes its own image loader and canvas maker).
 
 // 3x5 pixel font (each glyph = 5 rows of 3 bits)
@@ -17,19 +17,6 @@ const FONT = {
 
 import { drawOrder, sizeOf, coverCrop, ROOM, petBox, petScaleOf } from './decor.js';
 
-// What the pet has on, as [overlay name, attach point] in drawing order (neck, then face, then head).
-// outfit: {hat, scarf, glasses}: an overlay name, or true for the old Santa hat / striped scarf.
-export function wearing(outfit, overlays) {
-  if (!outfit) return [];
-  const pick = (v, dflt) => v === true ? dflt : (typeof v === 'string' && overlays[v] ? v : null);
-  const out = [];
-  for (const [slot, dflt] of [['scarf', 'scarf'], ['glasses', 'glasses'], ['hat', 'santa']]) {
-    const n = pick(outfit[slot], dflt);
-    if (n && overlays[n]) out.push([n, overlays[n].attach || 'head']);
-  }
-  return out;
-}
-
 export class Renderer {
   constructor({ base = 'art/', loadImage, makeCanvas }) {
     this.base = base; this.loadImage = loadImage; this.makeCanvas = makeCanvas;
@@ -39,7 +26,6 @@ export class Renderer {
     this.art = art; this.catalog = catalog;
     const files = new Set(Object.values(art.rooms));
     for (const a of Object.values(art.pet)) files.add(a.file);
-    for (const o of Object.values(art.overlays)) files.add(o.file);
     for (const b of Object.values(art.bubbles)) files.add(b.file);
     files.add(art.ui.meter.file); files.add(art.ui.badge.file);
     for (const b of art.ui.buttons) files.add(b.file);
@@ -211,7 +197,7 @@ export class Renderer {
     draw(0, 0, color);
     return w;
   }
-  // st: {scene, mood, t0, now, outfit:{hat,scarf}, bubble, meter:{m,min,max,target,offline}, label, badges, pressed,
+  // st: {scene, mood, t0, now, bubble, meter:{m,min,max,target,offline}, label, badges, pressed,
   //      placed, sel, thumbs, lamp, candles, editing, petScale}
   draw(ctx, st) {
     const A = this.art, k = this.k, ps = petScaleOf(st.petScale), pb = petBox(A.pet_cell, ps);
@@ -310,8 +296,6 @@ export class Renderer {
       const fw = sheet.width / a.frames;
       c.drawImage(sheet, fi * fw, 0, fw, sheet.height, 0, 0, sw, sh);
     }
-    const ov = (o, p) => { const im = this.img[o.file]; if (im && p) c.drawImage(im, Math.round((p[0] + P[0] + o.dx) * q), Math.round((p[1] + P[1] + o.dy) * q), Math.round(o.size[0] * q), Math.round(o.size[1] * q)); };
-    for (const [name, at] of wearing(st.outfit, A.overlays)) ov(A.overlays[name], (a[at] || a.head)[fi]);
     if (st.scene === 'night') {
       const [r, g, b, al] = A.night_tint;
       c.globalCompositeOperation = 'source-atop'; c.fillStyle = `rgba(${r},${g},${b},${al})`;

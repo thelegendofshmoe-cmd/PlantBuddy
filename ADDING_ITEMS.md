@@ -60,8 +60,8 @@ A lamp has two pictures: `file` (off) and `fileOn` (lit, used in the evening), p
 
 ## Redrawing the pet
 
-Put one picture per mood in a folder, named idle, wiggle, blush, rain, dry, overwatered and sleep (each a single row of frames on magenta), plus outfits (3x2: straw hat, beanie, crown, scarf, glasses, bow), outfits2 (3x2: mushroom cap, wizard hat, daisy crown, blue scarf, sunglasses, sailor collar) and bubbles (one row: heart, envelope, plant food, sun, pot). Then:
+Put one picture per mood in a folder, named idle, wiggle, blush, rain, dry, overwatered and sleep (each a single row of frames on magenta), plus bubbles (one row: heart, envelope, plant food, sun, pot). Then:
 
     python3 tools/cut_pet.py ../sheets/pet
 
-It lines every frame up by the pot, so the pet never jumps between frames or moods, finds the head, neck and eyes in each frame for the outfits, turns the thought bubbles drawn into the thirsty frames into separate bubbles, and updates `web/art/art.json`. Joe's current sheets are in `sheets/pet`.
+It lines every frame up by the pot, so the pet never jumps between frames or moods, turns the thought bubbles drawn into the thirsty frames into separate bubbles, and updates `web/art/art.json`. Joe's current sheets are in `sheets/pet`.

@@ -66,9 +66,6 @@ canvas.chart { width: 100%; height: 130px; display: block; background: #fffaf0; 
 .grid .item img, .grid .item canvas.framed { width: 72px; height: 60px; object-fit: contain; image-rendering: pixelated; }
 .grid .item.cert canvas.framed { width: 90px; height: auto; }
 .grid .item.cert.on, .grid .item.on { outline: 3px solid var(--green); }
-.grid.wear { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
-.grid.wear .item img { width: 56px; height: 40px; }
-.grid.wear .none { height: 40px; font-size: 26px; line-height: 40px; color: #7a5a44; }
 .grid .item small { font-size: 11px; font-weight: 600; color: #7a5a44; }
 .grid .item.locked img { filter: grayscale(1) brightness(1.15); opacity: .45; }
 img.thumb { width: 52px; height: 40px; object-fit: cover; border: 2px solid var(--ink); border-radius: 4px; }

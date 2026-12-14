@@ -104,17 +104,6 @@ export function pickNote(notes = {}, state = {}, now, every = 1, rand = Math.ran
   return { pending: key, day: today, last: state.last || 0 };
 }
 
-// What the pet wears today. Each part is 'auto' (on in December), 'on' (the holiday one), 'off' or an outfit name.
-export const OUTFIT_DEFAULTS = { hat: ['santa', 'auto'], scarf: ['scarf', 'auto'], glasses: ['glasses', 'off'] };
-export function outfitFor(outfit = {}, d) {
-  const out = {};
-  for (const [part, [holiday, dflt]] of Object.entries(OUTFIT_DEFAULTS)) {
-    const v = outfit[part] ?? dflt;
-    out[part] = v === 'on' ? holiday : v === 'off' ? null : v === 'auto' ? (isChristmas(d) ? holiday : null) : v;
-  }
-  return out;
-}
-
 // The thought bubble over the pet: a waiting note first, then care jobs (one at a time).
 export function bubbleFor({ notePending, due, mood, now }) {
   if (mood === 'dry' || mood === 'sleep' || mood === 'rain') return null;   // dry art has its own cloud

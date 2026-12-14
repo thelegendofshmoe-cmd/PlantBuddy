@@ -1,4 +1,4 @@
-// Plant Buddy phone app: the mushroom home, care, love notes, wardrobe and remote watering.
+// Plant Buddy phone app: the mushroom home, care, love notes, decorating and remote watering.
 import { Renderer } from './render.js';
 import { FireDB, FakeDB, TIMESTAMP } from './db.js';
 import { PLANTS, LIGHT_WORDS, plantByKey } from './plants.js';
@@ -7,7 +7,7 @@ import { seedDemo, runDemoDevice } from './demo.js';
 import * as D from './decor.js';
 import * as HD from './holidays.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const $ = s => document.querySelector(s);
 const h = (tag, props = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -99,7 +99,7 @@ function onData(dev) {
   holidayHello(now);
 }
 function defaultSettings() {
-  return { petName: 'Sprout', herName: '', fromName: '', plant: 'pothos', noteEvery: 1, outfit: { hat: 'auto', scarf: 'auto' },
+  return { petName: 'Sprout', herName: '', fromName: '', plant: 'pothos', noteEvery: 1,
     burstSecs: 3, soakSecs: 20, cooldownMin: 30, ntfyTopic: 'plantbuddy-' + Math.random().toString(36).slice(2, 12),
     alerts: { dry: true, wet: true, care: true, water: true }, tzOffset: -new Date().getTimezoneOffset() };
 }
@@ -136,7 +136,7 @@ function frame() {
   const name = (st.petName || 'Sprout').slice(0, 12);
   const label = S.edit ? 'DECORATING' : !S.gotData ? 'CONNECTING...' : run ? 'WATERING ' + (run.m ?? m) + '%' : !online() ? name + ' - OFFLINE' : `${name} ${m}%`;
   const ctx = $('#room').getContext('2d');
-  S.order = R.draw(ctx, { scene, mood, t0: S.t0, now, outfit: L.outfitFor(st.outfit, date), bubble: b && b.icon,
+  S.order = R.draw(ctx, { scene, mood, t0: S.t0, now, bubble: b && b.icon,
     meter: { m: run ? run.m : m, min: p.min, max: p.max, target: p.target, offline: !online() }, label,
     badges: [notePending() && !writer() ? 'notes' : null, newItems().length ? 'decor' : null], pressed: S.pressed,
     placed: placedNow(), sel: S.sel, editing: !!S.edit, thumbs: S.thumbs, certs: S.dev.certs || {}, petScale: petScale(), lamp: R.art.lamp ? R.art.lamp[scene] || 0 : 0,
@@ -491,31 +491,6 @@ function seg(opts, cur, onPick) {
   for (const [v, label] of opts) el.append(h('button', { class: v === cur ? 'on' : '', text: label, onclick: () => { [...el.children].forEach(b => b.className = ''); el.children[opts.findIndex(o => o[0] === v)].className = 'on'; onPick(v); } }));
   return el;
 }
-
-const WARDROBE = [
-  ['hat', 'Hat', [['auto', 'December'], ['off', 'None'], ['santa', 'Santa hat'], ['straw', 'Straw hat'], ['beanie', 'Beanie'],
-    ['crown', 'Crown'], ['bow', 'Bow'], ['mushroom', 'Mushroom cap'], ['wizard', 'Wizard hat'], ['daisy', 'Daisy crown']]],
-  ['scarf', 'Neck', [['auto', 'December'], ['off', 'None'], ['scarf', 'Striped scarf'], ['scarf_blue', 'Blue scarf'], ['sailor', 'Sailor collar']]],
-  ['glasses', 'Glasses', [['off', 'None'], ['glasses', 'Round glasses'], ['sunglasses', 'Sunglasses']]],
-];
-SHEETS.wardrobe = body => {
-  const o = settings().outfit || {}, ov = R.art.overlays || {};
-  body.append(h('h2', { text: 'Wardrobe' }));
-  for (const [part, label, opts] of WARDROBE) {
-    const cur = o[part] === 'on' ? L.OUTFIT_DEFAULTS[part][0] : (o[part] || L.OUTFIT_DEFAULTS[part][1]);
-    const grid = h('div', { class: 'grid wear' });
-    for (const [v, name] of opts) {
-      if (!['auto', 'off'].includes(v) && !ov[v]) continue;
-      const pic = ov[v] ? h('img', { src: 'art/' + ov[v].file, alt: '' }) : h('span', { class: 'none', text: v === 'auto' ? '\u2744' : '\u2014' });
-      grid.append(h('button', { class: 'item' + (v === cur ? ' on' : ''), onclick: e => {
-        [...grid.children].forEach(c => c.classList.toggle('on', c === e.currentTarget));
-        saveSettings({ outfit: { ...(settings().outfit || {}), [part]: v } });
-      } }, pic, h('span', { text: name })));
-    }
-    body.append(h('label', { class: 'f', text: label }), grid);
-  }
-  body.append(h('p', { class: 'muted', text: 'December puts on the Santa hat and striped scarf for the holidays by itself.' }));
-};
 
 SHEETS.decor = (body, tab) => {
   const un = home().unlocked || {}, fresh = new Set(newItems());
