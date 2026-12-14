@@ -4,7 +4,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: linear-gradi
 body { font: 16px/1.35 ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif; color: var(--ink); user-select: none; -webkit-user-select: none; }
 #stage { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 #room { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; touch-action: manipulation; cursor: pointer; }
-#say { position: absolute; left: 30%; top: 33%; width: 46%; padding: .45em .6em; background: var(--cream); border: 3px solid var(--ink); border-radius: 10px; font-size: clamp(12px, 3.4vw, 16px); font-weight: 700; text-align: center; box-shadow: 0 3px 0 rgba(0,0,0,.25); animation: pop .25s ease-out; }
+#say { position: absolute; left: 30%; top: 46%; width: 46%; padding: .45em .6em; background: var(--cream); border: 3px solid var(--ink); border-radius: 10px; font-size: clamp(12px, 3.4vw, 16px); font-weight: 700; text-align: center; box-shadow: 0 3px 0 rgba(0,0,0,.25); animation: pop .25s ease-out; }
 #say::after { content: ""; position: absolute; left: 40%; bottom: -11px; border: 8px solid transparent; border-top-color: var(--ink); }
 #status { position: absolute; left: 50%; top: 15.5%; transform: translateX(-50%); background: rgba(46,26,18,.8); color: var(--cream); font-size: 12px; padding: 2px 8px; border-radius: 8px; white-space: nowrap; }
 @keyframes pop { from { transform: scale(.7); opacity: 0 } to { transform: none; opacity: 1 } }
@@ -49,3 +49,27 @@ canvas.chart { width: 100%; height: 130px; display: block; background: #fffaf0; 
 .pair .card { max-width: 380px; width: 100%; background: var(--cream); border: 4px solid var(--ink); }
 .tag { display: inline-block; font-size: 12px; font-weight: 800; padding: 2px 7px; border-radius: 8px; background: #f3d28a; }
 .tag.due { background: #f1a5a5; }
+/* decorating */
+#stage.editing #room { touch-action: none; cursor: grab; }
+#decorbar { position: absolute; left: 2%; right: 2%; bottom: 2.5%; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 5px; background: var(--wood); border: 3px solid var(--ink); border-radius: 12px; box-shadow: 0 3px 0 rgba(0,0,0,.3); }
+#decorbar[hidden] { display: none; }
+#decorbar button { font: inherit; font-size: clamp(11px, 3.2vw, 14px); font-weight: 800; padding: 9px 0; border: 2px solid var(--ink); border-radius: 9px; background: #fff8ea; color: var(--ink); cursor: pointer; position: relative; }
+#decorbar button:disabled { opacity: .45; }
+#decorbar [data-id=add] { background: var(--blue); color: #fff; }
+#decorbar [data-id=done] { background: var(--green); color: #fff; }
+#decorbar button.dot::after, .item.new::after { content: ""; position: absolute; right: -4px; top: -4px; width: 11px; height: 11px; border-radius: 50%; background: var(--red); border: 2px solid var(--ink); }
+.tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin: 0 -4px 6px; scrollbar-width: none; }
+.tabs button { flex: none; font: inherit; font-size: 14px; font-weight: 700; padding: 6px 11px; border: 2px solid var(--ink); border-radius: 20px; background: #fff8ea; color: var(--ink); cursor: pointer; }
+.tabs button.on { background: var(--green); color: #fff; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.grid .item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; font: inherit; font-size: 13px; font-weight: 700; color: var(--ink); background: #fffaf0; border: 2px solid #d9c39b; border-radius: 12px; cursor: pointer; }
+.grid .item img, .grid .item canvas.framed { width: 72px; height: 60px; object-fit: contain; image-rendering: pixelated; }
+.grid .item.cert canvas.framed { width: 90px; height: auto; }
+.grid .item.cert.on, .grid .item.on { outline: 3px solid var(--green); }
+.grid.wear { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
+.grid.wear .item img { width: 56px; height: 40px; }
+.grid.wear .none { height: 40px; font-size: 26px; line-height: 40px; color: #7a5a44; }
+.grid .item small { font-size: 11px; font-weight: 600; color: #7a5a44; }
+.grid .item.locked img { filter: grayscale(1) brightness(1.15); opacity: .45; }
+img.thumb { width: 52px; height: 40px; object-fit: cover; border: 2px solid var(--ink); border-radius: 4px; }
+img.cert { display: block; width: 100%; height: auto; border: 6px solid #b8862f; outline: 2px solid var(--ink); border-radius: 3px; background: #fff; box-shadow: 4px 4px 0 rgba(0,0,0,.2); }

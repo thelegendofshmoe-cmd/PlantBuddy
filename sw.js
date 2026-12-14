@@ -1,6 +1,6 @@
 // Offline support. Always tries the network first, so new code, settings and swapped art show up
 // on the next open; falls back to the saved copy when there is no signal.
-const CACHE = 'plant-buddy-v1';
+const CACHE = 'plant-buddy-v2';
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

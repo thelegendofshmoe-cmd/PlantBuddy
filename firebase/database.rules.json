@@ -13,11 +13,57 @@
         },
         "notes": {
           "$note": {
-            "text": { ".validate": "newData.isString() && newData.val().length <= 500" }
+            "text": {
+              ".validate": "newData.isString() && newData.val().length <= 500"
+            }
           }
         },
         "history": {
-          "$slot": { ".validate": "$slot.matches(/^s[0-9]{1,3}$/)" }
+          "$slot": {
+            ".validate": "$slot.matches(/^s[0-9]{1,3}$/)"
+          }
+        },
+        "home": {
+          "placed": {
+            "$k": {
+              ".validate": "newData.hasChildren(['item', 'x', 'y']) && newData.child('item').isString() && newData.child('item').val().length <= 40 && newData.child('x').isNumber() && newData.child('y').isNumber()",
+              "s": {
+                ".validate": "newData.isNumber() && newData.val() >= 0.25 && newData.val() <= 3"
+              }
+            }
+          },
+          "unlocked": {
+            "$item": {
+              ".validate": "newData.isNumber() && $item.length <= 40"
+            }
+          },
+          "newItems": {
+            "$item": {
+              ".validate": "newData.isBoolean()"
+            }
+          },
+          "greeted": {
+            "$k": {
+              ".validate": "newData.isNumber()"
+            }
+          },
+          "petScale": {
+            ".validate": "newData.isNumber() && newData.val() >= 0.5 && newData.val() <= 3"
+          }
+        },
+        "certs": {
+          "$c": {
+            ".validate": "newData.hasChildren(['title', 'thumb']) && newData.child('title').isString() && newData.child('title').val().length <= 60 && newData.child('thumb').isString() && newData.child('thumb').val().beginsWith('data:image/') && newData.child('thumb').val().length <= 30000"
+          }
+        }
+      }
+    },
+    "certImg": {
+      "$id": {
+        ".read": "auth != null && $id.length >= 16",
+        ".write": "auth != null && $id.length >= 16",
+        "$c": {
+          ".validate": "newData.isString() && newData.val().beginsWith('data:image/') && newData.val().length <= 600000"
         }
       }
     }

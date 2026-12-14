@@ -4,8 +4,10 @@ import { FireDB, FakeDB, TIMESTAMP } from './db.js';
 import { PLANTS, LIGHT_WORDS, plantByKey } from './plants.js';
 import * as L from './logic.js';
 import { seedDemo, runDemoDevice } from './demo.js';
+import * as D from './decor.js';
+import * as HD from './holidays.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.2.0';
 const $ = s => document.querySelector(s);
 const h = (tag, props = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -29,8 +31,8 @@ const cfg = window.PB_FIREBASE;
 let deviceId = localStorage.getItem('pb.device');
 const writer = () => localStorage.getItem('pb.writer') === '1';
 
-const S = { dev: {}, mood: 'idle', t0: Date.now(), blushUntil: 0, wiggleUntil: 0, heartUntil: 0, pressed: null, conn: 'connecting', gotData: false, sheet: null, lastReqN: 0 };
-let db, P, R;
+const S = { dev: {}, mood: 'idle', t0: Date.now(), blushUntil: 0, wiggleUntil: 0, heartUntil: 0, pressed: null, conn: 'connecting', gotData: false, sheet: null, lastReqN: 0, edit: null, sel: null, drag: null, thumbs: {} };
+let db, P, R, CAT;
 
 async function boot() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -40,10 +42,16 @@ async function boot() {
     loadImage: src => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = src; }),
     makeCanvas: (w, hh) => Object.assign(document.createElement('canvas'), { width: w, height: hh }),
   });
-  await R.load(art);
+  try { CAT = D.loadCatalog(await (await fetch('art/' + (art.catalog || 'items/catalog.json'), { cache: 'no-cache' })).json()); }
+  catch (e) { console.warn('no decor list', e); CAT = D.loadCatalog({}); }
+  await R.load(art, CAT);
   const cv = $('#room'); cv.width = R.W; cv.height = R.H;
   layout(); addEventListener('resize', layout);
-  cv.addEventListener('pointerdown', onTap);
+  cv.addEventListener('pointerdown', onDown);
+  cv.addEventListener('pointermove', onMove);
+  cv.addEventListener('pointerup', onUp);
+  cv.addEventListener('pointercancel', onUp);
+  buildDecorBar();
   $('#sheet-close').onclick = closeSheet; $('#sheet-back').onclick = closeSheet;
 
   if (!deviceId && cfg) return pairScreen();
@@ -78,6 +86,9 @@ function onData(dev) {
   const d = S.dev, now = Date.now();
   if (!d.care || !d.care.start) write(`${P}/care/start`, TIMESTAMP, true);
   if (!d.settings) write(`${P}/settings`, defaultSettings(), true);
+  if (!d.home || !d.home.placed) { if (!S.seeded) { S.seeded = true; write(`${P}/home/placed`, startPlaced(), true); } }
+  checkUnlocks(now);
+  loadThumbs();
   if (!writer()) {
     const ns = L.pickNote(d.notes, d.noteState || {}, now, +(d.settings?.noteEvery || 1));
     if (JSON.stringify(ns) !== JSON.stringify(d.noteState || {})) write(`${P}/noteState`, ns, true);
@@ -85,6 +96,7 @@ function onData(dev) {
   const ack = d.water && d.water.ack;
   if (ack && ack.n === S.lastReqN) { S.lastReqN = 0; toast(L.RESULT_TEXT[ack.result] || ack.result, 6000); if (ack.result === 'target' || ack.result === 'max_time') S.wiggleUntil = now + 1500; }
   if (S.sheet && S.sheet.live) S.sheet.live();
+  holidayHello(now);
 }
 function defaultSettings() {
   return { petName: 'Sprout', herName: '', fromName: '', plant: 'pothos', noteEvery: 1, outfit: { hat: 'auto', scarf: 'auto' },
@@ -122,11 +134,13 @@ function frame() {
   const run = S.dev.water && S.dev.water.run;
   const m = typeof l.m === 'number' ? Math.round(l.m) : null;
   const name = (st.petName || 'Sprout').slice(0, 12);
-  const label = !S.gotData ? 'CONNECTING...' : run ? 'WATERING ' + (run.m ?? m) + '%' : !online() ? name + ' - OFFLINE' : `${name} ${m}%`;
+  const label = S.edit ? 'DECORATING' : !S.gotData ? 'CONNECTING...' : run ? 'WATERING ' + (run.m ?? m) + '%' : !online() ? name + ' - OFFLINE' : `${name} ${m}%`;
   const ctx = $('#room').getContext('2d');
-  R.draw(ctx, { scene, mood, t0: S.t0, now, outfit: L.outfitFor(st.outfit, date), bubble: b && b.icon,
+  S.order = R.draw(ctx, { scene, mood, t0: S.t0, now, outfit: L.outfitFor(st.outfit, date), bubble: b && b.icon,
     meter: { m: run ? run.m : m, min: p.min, max: p.max, target: p.target, offline: !online() }, label,
-    badge: notePending() && !writer(), pressed: S.pressed });
+    badges: [notePending() && !writer() ? 'notes' : null, newItems().length ? 'decor' : null], pressed: S.pressed,
+    placed: placedNow(), sel: S.sel, editing: !!S.edit, thumbs: S.thumbs, certs: S.dev.certs || {}, petScale: petScale(), lamp: R.art.lamp ? R.art.lamp[scene] || 0 : 0,
+    candles: HD.hanukkahCandles(now) });
   statusLine();
   greet(now);
   requestAnimationFrame(frame);
@@ -153,19 +167,189 @@ function greet(now) {
 }
 
 // ---------- taps ----------
-function onTap(e) {
-  const r = e.currentTarget.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width * R.art.canvas[0], y = (e.clientY - r.top) / r.height * R.art.canvas[1];
+const artXY = e => { const r = $('#room').getBoundingClientRect(); return [(e.clientX - r.left) / r.width * R.art.canvas[0], (e.clientY - r.top) / r.height * R.art.canvas[1]]; };
+function onDown(e) {
+  const [x, y] = artXY(e);
+  if (S.edit) return editDown(e, x, y);
   const hit = R.hit(x, y);
-  if (!hit) return;
-  if (hit !== 'pet') { S.pressed = hit; setTimeout(() => S.pressed = null, 160); }
+  if (hit && hit !== 'pet') { S.pressed = hit; setTimeout(() => S.pressed = null, 160); return hit === 'decor' ? startDecor() : openSheet(hit); }
+  const it = S.order ? R.itemAt(x, y, S.order) : null;
+  if (it && it.it.kind === 'certificate' && !(hit === 'pet' && it.y < D.PET_BASE))
+    return it.cert && (S.dev.certs || {})[it.cert] ? openSheet('certview', it.cert) : openSheet('certpick', { key: it.key });
   if (hit === 'pet') {
     const b = L.bubbleFor({ notePending: notePending() && !writer(), due: L.careDue(care(), profile(), Date.now(), live()), mood: S.mood, now: Date.now() });
     if (b) return openSheet(b.open);
     S.wiggleUntil = Date.now() + 1300; S.heartUntil = Date.now() + 2200;
-    return;
   }
-  openSheet(hit);
+}
+function onMove(e) {
+  const g = S.drag; if (!g || !S.edit) return;
+  const [x, y] = artXY(e);
+  if (!g.moved && Math.abs(x - g.sx) + Math.abs(y - g.sy) < 2) return;
+  g.moved = true;
+  const p = S.edit[g.key], it = CAT.items.get(p.item); if (!it) return;
+  const [w, hh] = D.scaled(...R.size(it), D.scaleOf(p));
+  [p.x, p.y] = D.clampPos(it, w, hh, x - g.dx, y - g.dy);
+}
+function onUp() {
+  const g = S.drag; S.drag = null;
+  if (!g || !S.edit || !g.moved) return;
+  const p = S.edit[g.key], it = CAT.items.get(p.item);
+  if (it && it.place === 'floor') {
+    // Dropped onto a table or shelf? Then it stands in front of it.
+    const order = R.order(S.edit, false), me = order.find(o => o.key === g.key);
+    const others = order.filter(o => o.key !== g.key && o.it.place === 'floor');
+    const under = R.itemAt(p.x, p.y - 2, others);
+    if (me && under) p.z = D.zOnTop(me, under);
+  }
+  saveItem(g.key);
+}
+
+// ---------- decorating ----------
+const newKey = () => 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const home = () => S.dev.home || {};
+function startPlaced() {
+  const out = {}; let t = Date.now();
+  for (const p of CAT.start) if (CAT.items.has(p.item)) out[newKey() + (t++)] = { z: 0, ...p, t: t };
+  // The demo plant also shows a certificate frame with the sample photo.
+  if (deviceId === 'demo' && CAT.items.has('cert_gold')) out.kdemo_cert = { item: 'cert_gold', x: 104, y: 162, z: 1, t: t + 1, cert: 'c1' };
+  return out;
+}
+function placedNow() { return S.edit || home().placed || (S.gotData ? {} : startPlaced.cache || (startPlaced.cache = startPlaced())); }
+const newItems = () => Object.keys(home().newItems || {}).filter(id => CAT && CAT.items.has(id));
+function checkUnlocks(now) {
+  if (!CAT || !S.gotData) return;
+  const ids = D.newUnlocks(CAT, home().unlocked || {}, HD.activeUnlocks(new Date(now))).filter(id => !S.unlocking?.has(id));
+  if (!ids.length) return;
+  S.unlocking = new Set([...(S.unlocking || []), ...ids]);
+  const up = {};
+  for (const id of ids) { up[`home/unlocked/${id}`] = TIMESTAMP; up[`home/newItems/${id}`] = true; }
+  db.update(P, up).catch(e => console.warn(e));
+}
+function holidayHello(now) {
+  if (writer() || S.sheet || S.edit || !S.gotData) return;
+  const hd = HD.holidayOn(new Date(now)); if (!hd) return;
+  const key = `${hd.key}-${hd.year}`;
+  if ((home().greeted || {})[key] || holidayHello.done === key) return;
+  holidayHello.done = key;
+  write(`${P}/home/greeted/${key}`, TIMESTAMP, true);
+  setTimeout(() => openSheet('holiday', hd), 1200);
+}
+function editDown(e, x, y) {
+  let it = R.itemAt(x, y, S.order || []);
+  // the pet can be picked (to resize it) unless something stands in front of it there
+  if (R.hit(x, y, true) === 'pet' && (!it || it.it.place !== 'floor' || it.z * D.Z_STEP + it.y <= D.PET_BASE)) {
+    S.sel = '_pet'; S.drag = null; say((settings().petName || 'Sprout') + ': tap Bigger or Smaller', 1800); decorBar(); return;
+  }
+  S.sel = it ? it.key : null;
+  if (it) {
+    const p = S.edit[it.key];
+    S.drag = { key: it.key, dx: x - it.x, dy: y - it.y, sx: x, sy: y, moved: false };
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+    if (p) say(CAT.items.get(p.item)?.name || '', 1500);
+  }
+  decorBar();
+}
+function startDecor() {
+  closeSheet();
+  S.edit = structuredClone(home().placed || startPlaced());
+  S.petScale = null; S.sel = null; decorBar();
+  say('Drag things to move them. Tap + to add.', 4000);
+}
+function endDecor() { S.edit = null; S.sel = null; S.drag = null; decorBar(); }
+function saveItem(key) {
+  const p = S.edit && S.edit[key];
+  write(`${P}/home/placed/${key}`, p ? { ...p } : null);
+}
+function addItem(id, cert = null) {
+  const it = CAT.items.get(id); if (!it || !S.edit) return;
+  const [w, hh] = R.size(it), n = Object.keys(S.edit).length;
+  const [x, y] = D.defaultPos(it, w, hh, n), key = newKey();
+  const order = R.order(S.edit, false), same = order.filter(o => o.it.place === it.place);
+  const z = same.length ? Math.max(0, ...same.map(o => o.z)) + (it.place === 'floor' ? 0 : 1) : 0;
+  S.edit[key] = { item: id, x, y, z, flip: false, t: Date.now(), ...(cert ? { cert } : {}) };
+  S.sel = key; saveItem(key); closeSheet(); decorBar();
+  say(it.name, 1500);
+}
+const petScale = () => S.edit && S.petScale != null ? S.petScale : D.petScaleOf(home().petScale);
+function selAction(act) {
+  if (S.sel === '_pet' && S.edit) {
+    if (act !== 'bigger' && act !== 'smaller') return;
+    S.petScale = D.stepScale(petScale(), act === 'bigger' ? 1 : -1, D.PET_SCALES);
+    write(`${P}/home/petScale`, S.petScale); decorBar(); return;
+  }
+  const key = S.sel, p = key && S.edit && S.edit[key]; if (!p) return;
+  if (act === 'bigger' || act === 'smaller') {
+    const it = CAT.items.get(p.item); if (!it) return;
+    const s = D.stepScale(D.scaleOf(p), act === 'bigger' ? 1 : -1);
+    if (Math.abs(s - 1) < 1e-6) delete p.s; else p.s = s;
+    [p.x, p.y] = D.clampPos(it, ...D.scaled(...R.size(it), s), p.x, p.y);
+  }
+  const order = R.order(S.edit, false), e = order.find(o => o.key === key);
+  if (act === 'flip') p.flip = !p.flip;
+  if (act === 'front' && e) p.z = D.zToFront(order, e);
+  if (act === 'back' && e) p.z = D.zToBack(order, e);
+  if (act === 'remove') { delete S.edit[key]; S.sel = null; }
+  saveItem(key); decorBar();
+}
+function buildDecorBar() {
+  const bar = h('div', { id: 'decorbar', hidden: true });
+  const b = (id, label, fn) => h('button', { 'data-id': id, text: label, onclick: fn });
+  bar.append(b('add', '+ Add', () => openSheet('decor')), b('smaller', 'Smaller', () => selAction('smaller')), b('bigger', 'Bigger', () => selAction('bigger')),
+    b('flip', 'Flip', () => selAction('flip')), b('front', 'Front', () => selAction('front')),
+    b('back', 'Back', () => selAction('back')), b('photo', 'Photo', () => S.sel && openSheet('certpick', { key: S.sel })),
+    b('remove', 'Remove', () => selAction('remove')), b('done', 'Done', endDecor));
+  $('#stage').append(bar);
+}
+function decorBar() {
+  const bar = $('#decorbar'); if (!bar) return;
+  bar.hidden = !S.edit; $('#stage').classList.toggle('editing', !!S.edit);
+  const pet = S.sel === '_pet', item = S.sel && !pet && S.edit && S.edit[S.sel];
+  for (const id of ['flip', 'front', 'back', 'remove']) bar.querySelector(`[data-id=${id}]`).disabled = !item;
+  const cur = pet ? petScale() : item ? D.scaleOf(item) : 1, list = pet ? D.PET_SCALES : D.SCALES;
+  bar.querySelector('[data-id=smaller]').disabled = !(pet || item) || cur <= list[0] + 1e-6;
+  bar.querySelector('[data-id=bigger]').disabled = !(pet || item) || cur >= list[list.length - 1] - 1e-6;
+  const sp = S.sel && S.edit && S.edit[S.sel], sit = sp && CAT.items.get(sp.item);
+  bar.querySelector('[data-id=photo]').hidden = !(sit && sit.kind === 'certificate');
+  const a = bar.querySelector('[data-id=add]');
+  a.classList.toggle('dot', newItems().length > 0);
+}
+
+// Certificate pictures: a small copy lives with the plant (for the frame), the full photo is loaded when she opens it.
+function loadThumbs() {
+  for (const [id, c] of Object.entries(S.dev.certs || {})) {
+    if (!c || !c.thumb || (S.thumbs[id] && S.thumbs[id].from === c.thumb)) continue;
+    const im = new Image(); im.from = c.thumb; im.src = c.thumb; S.thumbs[id] = im;
+  }
+}
+async function certImage(id) {
+  const c = (S.dev.certs || {})[id];
+  if (c && c.full) return c.full;               // demo plant
+  const v = await db.get(`certImg/${deviceId}/${id}`);
+  return v || (c && c.thumb);
+}
+function shrinkPhoto(file, maxSide, maxChars) {
+  return new Promise((ok, bad) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      URL.revokeObjectURL(url);
+      const out = [];
+      for (const [side, cap] of [[maxSide, maxChars], [120, 24000]]) {
+        let s = Math.min(1, side / Math.max(im.width, im.height)), q = 0.85, data;
+        for (let i = 0; i < 12; i++) {
+          const c = h('canvas', { width: Math.max(1, Math.round(im.width * s)), height: Math.max(1, Math.round(im.height * s)) });
+          const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+          data = c.toDataURL('image/jpeg', q);
+          if (data.length <= cap) break;
+          if (q > 0.55) q -= 0.1; else s *= 0.85;
+        }
+        out.push(data);
+      }
+      ok({ full: out[0], thumb: out[1], w: im.width, h: im.height });
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); bad(new Error('That picture could not be opened')); };
+    im.src = url;
+  });
 }
 
 // ---------- sheets ----------
@@ -308,14 +492,151 @@ function seg(opts, cur, onPick) {
   return el;
 }
 
+const WARDROBE = [
+  ['hat', 'Hat', [['auto', 'December'], ['off', 'None'], ['santa', 'Santa hat'], ['straw', 'Straw hat'], ['beanie', 'Beanie'],
+    ['crown', 'Crown'], ['bow', 'Bow'], ['mushroom', 'Mushroom cap'], ['wizard', 'Wizard hat'], ['daisy', 'Daisy crown']]],
+  ['scarf', 'Neck', [['auto', 'December'], ['off', 'None'], ['scarf', 'Striped scarf'], ['scarf_blue', 'Blue scarf'], ['sailor', 'Sailor collar']]],
+  ['glasses', 'Glasses', [['off', 'None'], ['glasses', 'Round glasses'], ['sunglasses', 'Sunglasses']]],
+];
 SHEETS.wardrobe = body => {
-  const o = settings().outfit || {};
-  const pick = part => seg([['auto', 'December'], ['on', 'Always'], ['off', 'Off']], o[part] || 'auto',
-    v => saveSettings({ outfit: { ...(settings().outfit || {}), [part]: v } }));
-  body.append(h('h2', { text: 'Wardrobe' }),
-    h('label', { class: 'f', text: 'Santa hat' }), pick('hat'),
-    h('label', { class: 'f', text: 'Striped scarf' }), pick('scarf'),
-    h('p', { class: 'muted', text: 'December means it goes on for the holidays by itself. More outfits can be added later.' }));
+  const o = settings().outfit || {}, ov = R.art.overlays || {};
+  body.append(h('h2', { text: 'Wardrobe' }));
+  for (const [part, label, opts] of WARDROBE) {
+    const cur = o[part] === 'on' ? L.OUTFIT_DEFAULTS[part][0] : (o[part] || L.OUTFIT_DEFAULTS[part][1]);
+    const grid = h('div', { class: 'grid wear' });
+    for (const [v, name] of opts) {
+      if (!['auto', 'off'].includes(v) && !ov[v]) continue;
+      const pic = ov[v] ? h('img', { src: 'art/' + ov[v].file, alt: '' }) : h('span', { class: 'none', text: v === 'auto' ? '\u2744' : '\u2014' });
+      grid.append(h('button', { class: 'item' + (v === cur ? ' on' : ''), onclick: e => {
+        [...grid.children].forEach(c => c.classList.toggle('on', c === e.currentTarget));
+        saveSettings({ outfit: { ...(settings().outfit || {}), [part]: v } });
+      } }, pic, h('span', { text: name })));
+    }
+    body.append(h('label', { class: 'f', text: label }), grid);
+  }
+  body.append(h('p', { class: 'muted', text: 'December puts on the Santa hat and striped scarf for the holidays by itself.' }));
+};
+
+SHEETS.decor = (body, tab) => {
+  const un = home().unlocked || {}, fresh = new Set(newItems());
+  if (fresh.size) write(`${P}/home/newItems`, null, true);
+  const cats = CAT.cats;
+  tab = tab || (fresh.size ? CAT.items.get([...fresh][0]).cat : cats[0]?.id);
+  body.append(h('h2', { text: 'Add to your home' }));
+  const tabs = h('div', { class: 'tabs' }, cats.map(c => h('button', { class: c.id === tab ? 'on' : '', text: c.name, onclick: () => openSheet('decor', c.id) })));
+  body.append(tabs);
+  const grid = h('div', { class: 'grid' });
+  const list = [...CAT.items.values()].filter(it => it.cat === tab);
+  list.sort((a, b) => D.isUnlocked(b, un) - D.isUnlocked(a, un));
+  for (const it of list) {
+    const open = D.isUnlocked(it, un);
+    const cell = h('button', { class: 'item' + (open ? '' : ' locked') + (fresh.has(it.id) ? ' new' : ''), onclick: () => {
+      if (open) return it.kind === 'certificate' ? openSheet('certpick', it.id) : addItem(it.id);
+      if (writer()) { if (confirm(`Give her the ${it.name} now? It unlocks right away.`)) db.update(P, { [`home/unlocked/${it.id}`]: TIMESTAMP, [`home/newItems/${it.id}`]: true }).then(() => openSheet('decor', tab)); return; }
+      toast(HD.unlockLabel(it.unlock));
+    } }, h('img', { src: 'art/' + it.file, alt: '' }), h('span', { text: it.name }), open ? null : h('small', { text: HD.unlockLabel(it.unlock) }));
+    grid.append(cell);
+  }
+  body.append(grid);
+  if (tab === 'cert') body.append(h('p', { class: 'muted', text: 'Certificate frames show a photo of a real certificate. Add the photos in Menu, Certificates.' }));
+  body.append(h('p', {}, h('button', { class: 'btn small', text: 'Put back the starting room', onclick: async () => {
+    if (!confirm('Clear the room and put back the starting furniture?')) return;
+    S.edit = startPlaced(); S.sel = null;
+    await write(`${P}/home/placed`, S.edit); closeSheet(); decorBar();
+  } })));
+};
+
+// The frame with her certificate photo in it, drawn 3x for the picker.
+function framed(itemId, certId) {
+  const it = CAT.items.get(itemId), fr = R.img[it.file], [w, hh] = R.size(it), z = 3;
+  const c = h('canvas', { width: w * z, height: hh * z, class: 'framed' }), x = c.getContext('2d');
+  const paint = () => {
+    x.imageSmoothingEnabled = false; x.clearRect(0, 0, c.width, c.height);
+    if (fr) x.drawImage(fr, 0, 0, c.width, c.height);
+    const th = S.thumbs[certId];
+    if (th && th.width && it.doc) {
+      const [dx, dy, dw, dh] = it.doc, [sx, sy, sw, sh] = D.coverCrop(th.width, th.height, dw, dh);
+      x.imageSmoothingEnabled = true; x.drawImage(th, sx, sy, sw, sh, dx * z, dy * z, dw * z, dh * z);
+    }
+  };
+  paint(); const th = S.thumbs[certId]; if (th && !th.complete) th.addEventListener('load', paint, { once: true });
+  return c;
+}
+// Pick the certificate for a new frame (arg = item id) or swap the one in a hung frame (arg = {key}).
+function placedFrame(key) { return (S.edit && S.edit[key]) || (home().placed || {})[key] || null; }
+async function setFrameCert(key, certId) {
+  if (S.edit && S.edit[key]) { S.edit[key].cert = certId; saveItem(key); closeSheet(); decorBar(); return; }
+  await write(`${P}/home/placed/${key}/cert`, certId); closeSheet();
+}
+SHEETS.certpick = (body, arg) => {
+  const certs = Object.entries(S.dev.certs || {}).sort((a, b) => (a[1].added || 0) - (b[1].added || 0));
+  const key = arg && typeof arg === 'object' ? arg.key : null, pl = key ? placedFrame(key) : null;
+  const itemId = key ? pl && pl.item : arg, it = CAT.items.get(itemId), n = certs.length;
+  if (!it) { body.append(h('h2', { text: 'Certificate' }), h('p', { text: 'That frame is gone.' })); return; }
+  const live = () => { if (Object.keys(S.dev.certs || {}).length !== n) openSheet('certpick', arg); };
+  body.append(h('h2', { text: key ? 'Which certificate goes in this frame?' : 'Which certificate?' }),
+    h('p', { class: 'muted', text: `It goes in the ${it.name.toLowerCase()}. You can change it later.` }));
+  if (!certs.length) {
+    body.append(h('p', { text: 'There are no certificate photos yet.' }), h('button', { class: 'btn primary', text: 'Add a certificate photo', onclick: () => openSheet('certs', arg) }));
+    return live;
+  }
+  body.append(h('div', { class: 'grid' }, certs.map(([id, c]) => h('button', { class: 'item cert' + (pl && pl.cert === id ? ' on' : ''), onclick: () => key ? setFrameCert(key, id) : addItem(itemId, id) },
+    framed(itemId, id), h('span', { text: c.title || 'Certificate' })))),
+    h('p', {}, h('button', { class: 'btn small', text: 'Add another photo', onclick: () => openSheet('certs', arg) })));
+  return live;
+};
+
+SHEETS.certview = (body, id) => {
+  const c = (S.dev.certs || {})[id];
+  if (!c) { body.append(h('h2', { text: 'Certificate' }), h('p', { text: 'This photo was removed.' })); return; }
+  const img = h('img', { class: 'cert', alt: c.title || 'Certificate', src: c.thumb });
+  body.append(h('h2', { text: c.title || 'Certificate' }), img);
+  certImage(id).then(src => { if (src) img.src = src; }).catch(() => {});
+};
+
+SHEETS.certs = (body, backTo) => {
+  const certs = Object.entries(S.dev.certs || {}).sort((a, b) => (a[1].added || 0) - (b[1].added || 0)), n = certs.length;
+  const title = h('input', { placeholder: 'Caption, like Math excellence', maxlength: 40 });
+  const file = h('input', { type: 'file', accept: 'image/*' });
+  const btn = h('button', { class: 'btn primary', text: 'Add certificate', onclick: async () => {
+    if (!file.files[0]) return toast('Pick a photo first');
+    btn.disabled = true; btn.textContent = 'Saving...';
+    try {
+      const ph = await shrinkPhoto(file.files[0], 1400, 420000), id = newKey();
+      if (deviceId === 'demo') await db.set(`${P}/certs/${id}`, { title: title.value.trim() || 'Certificate', thumb: ph.thumb, full: ph.full, w: ph.w, h: ph.h, added: TIMESTAMP });
+      else {
+        await db.set(`certImg/${deviceId}/${id}`, ph.full);
+        await db.set(`${P}/certs/${id}`, { title: title.value.trim() || 'Certificate', thumb: ph.thumb, w: ph.w, h: ph.h, added: TIMESTAMP });
+      }
+      toast('Certificate saved');
+      if (backTo && (S.edit || typeof backTo === 'object')) openSheet('certpick', backTo); else openSheet('certs');
+    } catch (e) { toast('Could not save: ' + e.message); btn.disabled = false; btn.textContent = 'Add certificate'; }
+  } });
+  body.append(h('h2', { text: 'Certificates' }),
+    h('p', { class: 'muted', text: 'Take a clear photo of a certificate or diploma. It is shrunk to a small copy and kept with this plant only, never on the website. Then hang it in a certificate frame while decorating, and tap the frame to see it big.' }),
+    h('label', { class: 'f', text: 'Caption under the frame' }), title,
+    h('label', { class: 'f', text: 'Photo' }), file, h('p', {}, btn));
+  if (certs.length) body.append(h('h3', { text: 'Saved' }), h('ul', { class: 'list' }, certs.map(([id, c]) => h('li', {},
+    h('img', { class: 'thumb', src: c.thumb, alt: '', onclick: () => openSheet('certview', id) }), h('div', { class: 'grow' }, h('b', { text: c.title || 'Certificate' })),
+    h('button', { class: 'btn small', text: 'Delete', onclick: async () => {
+      if (!confirm('Delete this certificate photo? Frames that show it will be emptied.')) return;
+      const up = { [`certs/${id}`]: null };
+      for (const [k, pl] of Object.entries(home().placed || {})) if (pl && pl.cert === id) up[`home/placed/${k}/cert`] = null;
+      await db.update(P, up); if (deviceId !== 'demo') await db.remove(`certImg/${deviceId}/${id}`).catch(() => {});
+      openSheet('certs');
+    } })))));
+  return () => { if (!btn.disabled && Object.keys(S.dev.certs || {}).length !== n) openSheet('certs', backTo); };
+};
+
+SHEETS.holiday = (body, hd) => {
+  const h0 = hd.holiday, her = settings().herName;
+  const got = [...CAT.items.values()].filter(it => it.unlock === hd.key).map(it => it.name.toLowerCase());
+  body.append(h('h2', { text: h0.greet + (her ? ' ' + her + '!' : '') }),
+    h('p', { text: hd.eve ? `${hd.name} starts tonight.` : `It's ${hd.name}.` }),
+    h('p', { text: h0.home }),
+    got.length ? h('p', { class: 'muted', text: 'New in your decor: ' + got.join(', ') + '.' }) : null,
+    h('p', {}, h('button', { class: 'btn primary', text: 'Decorate now', onclick: () => { startDecor(); openSheet('decor', 'holiday'); } })));
+  S.wiggleUntil = Date.now() + 1500;
 };
 
 SHEETS.menu = body => {
@@ -326,6 +647,7 @@ SHEETS.menu = body => {
     item('Choose plant', p.name, () => openSheet('plants')),
     item('Watering and care settings', `Water to ${p.target}%, max ${p.maxSecs} s`, () => openSheet('plantset')),
     item('Names', `${settings().petName || 'Sprout'}`, () => openSheet('names')),
+    item('Certificates', 'Photos for the certificate frames', () => openSheet('certs')),
     item('Phone alerts', 'Get a ping when the plant needs you', () => openSheet('alerts')),
     writer() ? item('Write love notes', 'Writer mode', () => openSheet('writer')) : null,
     item('Plant code', deviceId === 'demo' ? 'Demo plant' : 'Pair another phone', () => openSheet('code')),
@@ -439,7 +761,7 @@ function pairScreen() {
       h('button', { class: 'btn', text: 'Try the demo', onclick: () => { localStorage.setItem('pb.device', 'demo'); location.reload(); } }))));
   document.body.append(box);
   const ctx = $('#room').getContext('2d');
-  R.draw(ctx, { scene: L.sceneFor(new Date()), mood: 'idle', t0: 0, now: Date.now(), meter: {}, label: 'HELLO!' });
+  R.draw(ctx, { scene: L.sceneFor(new Date()), mood: 'idle', t0: 0, now: Date.now(), meter: {}, label: 'HELLO!', placed: startPlaced(), lamp: 0 });
 }
 
 boot().catch(e => { console.error(e); toast('Something went wrong: ' + e.message, 10000); });

@@ -1,5 +1,5 @@
 {
- "_readme": "Every picture is loaded by the file name here. To swap in a redraw, save it with the same name. Sizes below are in art pixels (the 1x size). A redraw can be 2x, 3x or 4x: the app measures each picture and scales it to fit. Room pictures set the canvas size: if day.png is 360x780 the whole app draws at 2x detail.",
+ "_readme": "Every picture is loaded by the file name here. To swap in a redraw, save it with the same name. Sizes below are in art pixels (the 1x size). A redraw can be 2x, 3x or 4x: the app measures each picture and scales it to fit. Room pictures set the canvas size: if day.png is 360x780 the whole app draws at 2x detail. Decor items live in items/ with their list in items/catalog.json (see ADDING_ITEMS.md). rooms/*.png are now empty rooms; the furniture is placed by her. tint is how each scene lights items (r,g,b multiply then add); lamp is how bright lamps glow in that scene.",
  "canvas": [
   180,
   390
@@ -21,7 +21,7 @@
  "soil": "#4a2e1e",
  "pet_cell": [
   60,
-  215
+  257
  ],
  "frame": [
   60,
@@ -45,30 +45,44 @@
    "loop": true,
    "head": [
     [
-     30,
-     18
+     29.0,
+     18.2
     ],
     [
-     30,
-     18
+     29.0,
+     18.2
     ],
     [
-     30,
-     18
+     29.0,
+     18.2
     ]
    ],
    "neck": [
     [
-     29,
-     40
+     29.0,
+     39.2
     ],
     [
-     29,
-     40
+     29.0,
+     39.2
     ],
     [
-     29,
-     39
+     29.0,
+     39.2
+    ]
+   ],
+   "face": [
+    [
+     29.0,
+     32.0
+    ],
+    [
+     29.0,
+     32.0
+    ],
+    [
+     29.0,
+     32.0
     ]
    ]
   },
@@ -86,22 +100,32 @@
    "loop": true,
    "head": [
     [
-     30,
-     19
+     29.0,
+     19.2
     ],
     [
-     29,
-     19
+     29.0,
+     14.2
     ]
    ],
    "neck": [
     [
-     29,
-     40
+     29.0,
+     39.5
     ],
     [
-     29,
-     40
+     29.0,
+     39.5
+    ]
+   ],
+   "face": [
+    [
+     29.0,
+     32.4
+    ],
+    [
+     29.0,
+     32.4
     ]
    ]
   },
@@ -121,30 +145,44 @@
    "loop": true,
    "head": [
     [
-     30,
-     18
+     29.0,
+     18.8
     ],
     [
-     30,
-     18
+     28.8,
+     18.8
     ],
     [
-     30,
-     18
+     28.8,
+     18.8
     ]
    ],
    "neck": [
     [
-     29,
-     40
+     29.0,
+     39.2
     ],
     [
-     29,
-     40
+     28.8,
+     39.2
     ],
     [
-     29,
-     39
+     28.8,
+     39.2
+    ]
+   ],
+   "face": [
+    [
+     29.0,
+     33.0
+    ],
+    [
+     28.8,
+     33.0
+    ],
+    [
+     28.8,
+     33.0
     ]
    ]
   },
@@ -164,30 +202,44 @@
    "loop": false,
    "head": [
     [
-     30,
-     21
+     29.0,
+     19.0
     ],
     [
-     30,
-     21
+     29.0,
+     19.0
     ],
     [
-     30,
-     21
+     29.0,
+     19.0
     ]
    ],
    "neck": [
     [
-     29,
-     42
+     29.0,
+     39.5
     ],
     [
-     29,
-     42
+     29.0,
+     39.5
     ],
     [
-     29,
-     42
+     29.0,
+     39.5
+    ]
+   ],
+   "face": [
+    [
+     29.0,
+     32.1
+    ],
+    [
+     29.0,
+     32.1
+    ],
+    [
+     29.0,
+     32.1
     ]
    ]
   },
@@ -195,41 +247,80 @@
    "file": "pet/dry.png",
    "frames": 3,
    "ms": [
-    600,
-    600,
-    600
+    900,
+    700,
+    700
    ],
    "order": [
+    0,
     1,
-    2
+    2,
+    1
    ],
    "loop": true,
    "head": [
     [
-     30,
-     16
+     29.0,
+     19.5
     ],
     [
-     30,
-     18
+     29.0,
+     19.5
     ],
     [
-     30,
-     17
+     29.0,
+     19.5
     ]
    ],
    "neck": [
     [
-     29,
-     37
+     29.0,
+     39.5
     ],
     [
-     29,
-     37
+     29.0,
+     39.5
     ],
     [
-     29,
-     37
+     29.0,
+     39.5
+    ]
+   ],
+   "face": [
+    [
+     29.0,
+     30.0
+    ],
+    [
+     29.0,
+     30.0
+    ],
+    [
+     29.0,
+     30.0
+    ]
+   ],
+   "think": [
+    [
+     "think_dry_0",
+     [
+      23.4,
+      3.2
+     ]
+    ],
+    [
+     "think_dry_1",
+     [
+      23.9,
+      4.6
+     ]
+    ],
+    [
+     "think_dry_2",
+     [
+      24.1,
+      5.0
+     ]
     ]
    ]
   },
@@ -249,30 +340,44 @@
    "loop": true,
    "head": [
     [
-     30,
-     18
+     29.0,
+     19.5
     ],
     [
-     30,
-     18
+     29.0,
+     19.5
     ],
     [
-     30,
-     17
+     29.0,
+     19.5
     ]
    ],
    "neck": [
     [
-     29,
-     37
+     29.0,
+     39.5
     ],
     [
-     29,
-     37
+     29.0,
+     39.5
     ],
     [
-     29,
-     37
+     29.0,
+     39.5
+    ]
+   ],
+   "face": [
+    [
+     29.0,
+     29.2
+    ],
+    [
+     29.0,
+     29.2
+    ],
+    [
+     29.0,
+     29.2
     ]
    ]
   },
@@ -292,30 +397,44 @@
    "loop": false,
    "head": [
     [
-     30,
-     21
+     29.0,
+     20.5
     ],
     [
-     30,
-     24
+     29.2,
+     20.5
     ],
     [
-     30,
-     24
+     29.0,
+     20.5
     ]
    ],
    "neck": [
     [
-     29,
-     38
+     29.0,
+     39.8
     ],
     [
-     29,
-     39
+     29.2,
+     39.8
     ],
     [
-     29,
-     39
+     29.0,
+     39.8
+    ]
+   ],
+   "face": [
+    [
+     29.0,
+     33.8
+    ],
+    [
+     29.2,
+     33.8
+    ],
+    [
+     29.0,
+     33.8
     ]
    ]
   }
@@ -327,7 +446,67 @@
   0.32
  ],
  "overlays": {
-  "hat": {
+  "scarf": {
+   "file": "extras/outfit_scarf.png",
+   "size": [
+    23.0,
+    21.5
+   ],
+   "attach": "neck",
+   "dx": -11.5,
+   "dy": -4.73
+  },
+  "straw": {
+   "file": "extras/outfit_straw.png",
+   "size": [
+    37.0,
+    19.5
+   ],
+   "attach": "head",
+   "dx": -18.5,
+   "dy": -13.6
+  },
+  "beanie": {
+   "file": "extras/outfit_beanie.png",
+   "size": [
+    27.5,
+    25.25
+   ],
+   "attach": "head",
+   "dx": -13.75,
+   "dy": -15.66
+  },
+  "crown": {
+   "file": "extras/outfit_crown.png",
+   "size": [
+    18.25,
+    12.25
+   ],
+   "attach": "head",
+   "dx": -9.12,
+   "dy": -9.27
+  },
+  "glasses": {
+   "file": "extras/outfit_glasses.png",
+   "size": [
+    21.0,
+    9.0
+   ],
+   "attach": "face",
+   "dx": -10.5,
+   "dy": -4.05
+  },
+  "bow": {
+   "file": "extras/outfit_bow.png",
+   "size": [
+    15.75,
+    12.25
+   ],
+   "attach": "head",
+   "dx": -15.88,
+   "dy": -4.57
+  },
+  "santa": {
    "file": "extras/hat.png",
    "size": [
     17,
@@ -337,57 +516,128 @@
    "dx": -8,
    "dy": -9
   },
-  "scarf": {
-   "file": "extras/scarf.png",
+  "mushroom": {
+   "file": "extras/outfit_mushroom.png",
    "size": [
-    24,
-    8
+    33.25,
+    20.5
+   ],
+   "attach": "head",
+   "dx": -16.62,
+   "dy": -13.99
+  },
+  "wizard": {
+   "file": "extras/outfit_wizard.png",
+   "size": [
+    32.0,
+    22.5
+   ],
+   "attach": "head",
+   "dx": -16.0,
+   "dy": -17.8
+  },
+  "daisy": {
+   "file": "extras/outfit_daisy.png",
+   "size": [
+    24.25,
+    11.25
+   ],
+   "attach": "head",
+   "dx": -12.12,
+   "dy": -5.75
+  },
+  "scarf_blue": {
+   "file": "extras/outfit_scarf_blue.png",
+   "size": [
+    23.0,
+    19.75
    ],
    "attach": "neck",
-   "dx": -12,
-   "dy": -5
+   "dx": -11.5,
+   "dy": -4.34
+  },
+  "sunglasses": {
+   "file": "extras/outfit_sunglasses.png",
+   "size": [
+    21.0,
+    7.25
+   ],
+   "attach": "face",
+   "dx": -10.5,
+   "dy": -3.26
+  },
+  "sailor": {
+   "file": "extras/outfit_sailor.png",
+   "size": [
+    25.5,
+    18.25
+   ],
+   "attach": "neck",
+   "dx": -12.75,
+   "dy": -5.47
   }
  },
  "bubbles": {
   "heart": {
    "file": "extras/bubble_heart.png",
    "size": [
-    20,
-    19
+    22.25,
+    22.75
    ]
   },
   "envelope": {
    "file": "extras/bubble_envelope.png",
    "size": [
-    20,
-    19
+    22.75,
+    23.0
    ]
   },
   "feed": {
    "file": "extras/bubble_feed.png",
    "size": [
-    20,
-    19
+    22.25,
+    22.75
    ]
   },
   "light": {
    "file": "extras/bubble_light.png",
    "size": [
-    20,
-    19
+    22.5,
+    23.0
    ]
   },
   "repot": {
    "file": "extras/bubble_repot.png",
    "size": [
-    20,
-    19
+    22.25,
+    22.75
+   ]
+  },
+  "think_dry_0": {
+   "file": "extras/think_dry_0.png",
+   "size": [
+    11.5,
+    13.5
+   ]
+  },
+  "think_dry_1": {
+   "file": "extras/think_dry_1.png",
+   "size": [
+    11.5,
+    13.25
+   ]
+  },
+  "think_dry_2": {
+   "file": "extras/think_dry_2.png",
+   "size": [
+    11.5,
+    13.5
    ]
   }
  },
  "bubble_at": [
-  38,
-  1
+  36,
+  -5
  ],
  "ui": {
   "meter": {
@@ -416,32 +666,40 @@
     "id": "care",
     "file": "ui/btn_care.png",
     "c": [
-     30,
-     343
+     26,
+     365
     ]
    },
    {
     "id": "notes",
     "file": "ui/btn_notes.png",
     "c": [
-     70,
-     343
+     58,
+     365
+    ]
+   },
+   {
+    "id": "decor",
+    "file": "ui/btn_decor.png",
+    "c": [
+     90,
+     365
     ]
    },
    {
     "id": "wardrobe",
     "file": "ui/btn_wardrobe.png",
     "c": [
-     110,
-     343
+     122,
+     365
     ]
    },
    {
     "id": "menu",
     "file": "ui/btn_menu.png",
     "c": [
-     150,
-     343
+     154,
+     365
     ]
    }
   ],
@@ -455,10 +713,114 @@
     9,
     9
    ],
-   "at": [
-    76,
-    328
+   "offset": [
+    6,
+    -15
    ]
   }
- }
+ },
+ "tint": {
+  "day": [
+   1,
+   1,
+   1,
+   0,
+   0,
+   0
+  ],
+  "evening": [
+   0.86,
+   0.76,
+   0.74,
+   8,
+   0,
+   0
+  ],
+  "night": [
+   0.4,
+   0.44,
+   0.62,
+   0,
+   0,
+   6
+  ],
+  "rain": [
+   0.8,
+   0.84,
+   0.92,
+   0,
+   0,
+   0
+  ],
+  "christmas": [
+   0.62,
+   0.6,
+   0.72,
+   0,
+   0,
+   4
+  ]
+ },
+ "lamp": {
+  "day": 0,
+  "evening": 1,
+  "night": 0,
+  "rain": 0.75,
+  "christmas": 1
+ },
+ "glow_rings": [
+  [
+   92,
+   5,
+   3,
+   0
+  ],
+  [
+   76,
+   6,
+   4,
+   0
+  ],
+  [
+   60,
+   7,
+   5,
+   1
+  ],
+  [
+   45,
+   9,
+   6,
+   1
+  ],
+  [
+   31,
+   11,
+   8,
+   2
+  ],
+  [
+   19,
+   14,
+   10,
+   3
+  ]
+ ],
+ "interior": [
+  0,
+  129,
+  179,
+  334
+ ],
+ "window_glass": [
+  35,
+  157,
+  73,
+  211
+ ],
+ "catalog": "items/catalog.json",
+ "pet_pad": [
+  6,
+  10
+ ]
 }

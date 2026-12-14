@@ -104,9 +104,15 @@ export function pickNote(notes = {}, state = {}, now, every = 1, rand = Math.ran
   return { pending: key, day: today, last: state.last || 0 };
 }
 
+// What the pet wears today. Each part is 'auto' (on in December), 'on' (the holiday one), 'off' or an outfit name.
+export const OUTFIT_DEFAULTS = { hat: ['santa', 'auto'], scarf: ['scarf', 'auto'], glasses: ['glasses', 'off'] };
 export function outfitFor(outfit = {}, d) {
-  const on = v => v === 'on' || (v !== 'off' && isChristmas(d));
-  return { hat: on(outfit.hat ?? 'auto'), scarf: on(outfit.scarf ?? 'auto') };
+  const out = {};
+  for (const [part, [holiday, dflt]] of Object.entries(OUTFIT_DEFAULTS)) {
+    const v = outfit[part] ?? dflt;
+    out[part] = v === 'on' ? holiday : v === 'off' ? null : v === 'auto' ? (isChristmas(d) ? holiday : null) : v;
+  }
+  return out;
 }
 
 // The thought bubble over the pet: a waiting note first, then care jobs (one at a time).

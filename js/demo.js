@@ -15,6 +15,7 @@ export function seedDemo(id, now = Date.now()) {
         live: { m: 48, raw: 2200, ts: now, motion: 0, hasLight: true, light: 60, fw: 'demo', pump: 'ready' },
         care: { start: now - 40 * DAY, fed: now - 33 * DAY, rotated: now - 3 * DAY, potted: now - 200 * DAY },
         history: hist,
+        certs: { c1: { title: 'Math excellence', thumb: 'art/items/sample_certificate.jpg', full: 'art/items/sample_certificate.jpg', w: 800, h: 600, added: now } },
         notes: {
           d1: { text: 'Hi love! I made this little guy so you always have someone saying hi when you walk by.', created: now, showOn: '' },
           d2: { text: 'You make every day feel cozy. Merry Christmas!', created: now, showOn: '2026-12-25' },
