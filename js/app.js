@@ -1,13 +1,13 @@
 // Plant Buddy phone app: the mushroom home, care, love notes, decorating and remote watering.
 import { Renderer } from './render.js';
 import { FireDB, FakeDB, TIMESTAMP } from './db.js';
-import { PLANTS, LIGHT_WORDS, plantByKey } from './plants.js';
+import { PLANTS, LIGHT_WORDS, LIGHT_HOURS, plantByKey, careGuide, AFTER_REPOT } from './plants.js';
 import * as L from './logic.js';
 import { seedDemo, runDemoDevice } from './demo.js';
 import * as D from './decor.js';
 import * as HD from './holidays.js';
 
-const VERSION = '1.2.1';
+const VERSION = '1.3.0';
 const $ = s => document.querySelector(s);
 const h = (tag, props = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -121,6 +121,26 @@ const care = () => S.dev.care || {};
 const online = () => { const l = live(); return l.ts && Date.now() - l.ts < L.OFFLINE_MS; };
 const notePending = () => { const ns = S.dev.noteState, n = S.dev.notes; return !!(ns && ns.pending && n && n[ns.pending] && !n[ns.pending].shown); };
 const lastWatered = () => Math.max(care().watered || 0, 0);
+// Care tips (sun and watering) for one port, worked out from the last few days of readings.
+function tipsFor(x, now = Date.now()) {
+  const l = live();
+  return L.careTips({ plantKey: x.main ? settings().plant : x.plant, profile: x.profile, now, byBox: x.byBox,
+    sunDays: l.hasLight ? L.sunWeek(S.dev.sun, l, now) : [], hist: L.portHistory(S.dev.history, x.n, now) });
+}
+// The pet's bubble shows a sun tip for its own plant; worked out once a minute, not every frame.
+function petTips(now) {
+  if (!S.tipCache || now - S.tipCache.t > 60000) {
+    const x = L.portList(live(), settings())[0];
+    S.tipCache = { t: now, v: tipsFor(x, now).filter(t => t.level === 'warn' && (t.kind === 'shade' || t.kind === 'sun')).map(t => ({ kind: 'light', text: t.title })) };
+  }
+  return S.tipCache.v;
+}
+function tipList(tips) {
+  if (!tips.length) return null;
+  return h('ul', { class: 'list' }, tips.map(t => h('li', { style: 'display:block' },
+    h('b', { text: t.title }), ' ', h('span', { class: 'tag' + (t.level === 'warn' ? ' due' : ''), text: t.level === 'warn' ? 'tip' : 'note' }),
+    h('div', { class: 'muted', text: t.text }))));
+}
 
 // ---------- drawing ----------
 function frame() {
@@ -129,7 +149,7 @@ function frame() {
   if (scene !== S.scene) { S.scene = scene; layout(); }
   const mood = L.moodFor({ now, scene, live: l, profile: p, blushUntil: S.blushUntil, wiggleUntil: S.wiggleUntil });
   if (mood !== S.mood) { S.mood = mood; S.t0 = now; }
-  const due = L.careDue(care(), p, now, l);
+  const due = [...L.careDue(care(), p, now, l), ...petTips(now)];
   const b = now < S.heartUntil ? { icon: 'heart' } : L.bubbleFor({ notePending: notePending() && !writer(), due, mood, now });
   const run = S.dev.water && S.dev.water.run;
   const m = typeof l.m === 'number' ? Math.round(l.m) : null;
@@ -379,9 +399,13 @@ SHEETS.care = body => {
     );
     const ch = h('canvas', { class: 'chart', width: 600, height: 260 });
     wrap.append(h('h3', { text: 'Last 7 days' }), ch); chart(ch, p);
+    const tips = tipsFor(L.portList(l, settings())[0]);
+    if (tips.length) wrap.append(h('h3', { text: 'Care tips' }), tipList(tips));
 
     const pumpCard = h('div', { class: 'card' }, h('b', { text: 'Water from here' }));
-    if (run) {
+    if (l.pump === 'none' && !run) {
+      pumpCard.append(h('p', { class: 'muted', text: 'No pump is fitted, so watering is by hand. Tap the button below after a drink so the pet knows.' }));
+    } else if (run) {
       pumpCard.append(h('p', { text: `${run.state === 'soaking' ? 'Letting it soak in' : 'Pumping'}... soil ${run.m}% (target ${p.target}%), pumped ${(run.pumpMs / 1000).toFixed(0)} of ${p.maxSecs} s` }),
         h('button', { class: 'btn red', text: 'Stop watering', onclick: () => write(`${P}/water/stop`, run.n) }));
     } else {
@@ -395,6 +419,26 @@ SHEETS.care = body => {
     wrap.append(pumpCard);
     wrap.append(h('button', { class: 'btn small', text: 'I watered it by hand', onclick: () => { write(`${P}/care/watered`, TIMESTAMP); toast('Noted, thank you!'); } }));
 
+    const others = L.portList(l, settings()).filter(x => !x.main);
+    if (others.length) {
+      wrap.append(h('h3', { text: 'Other plants' }), h('ul', { class: 'list' }, others.map(x => h('li', { class: 'pick', onclick: () => openSheet('port', x.key) },
+        h('div', { class: 'grow' }, h('b', { text: x.name }), ' ',
+          h('span', { class: 'muted', text: x.on ? L.soilWord(x.m, x.profile) : l.adc === false ? 'the board can\'t see its extra ports' : 'nothing plugged in' }),
+          x.on && tipsFor(x).some(t => t.level === 'warn') ? h('span', { class: 'tag due', text: 'tip' }) : null,
+          x.on ? bar(x.m, x.profile, true) : null),
+        h('b', { text: x.on ? x.m + '%' : '' }), '›'))),
+        h('button', { class: 'btn small', text: 'Name the plants', onclick: () => openSheet('ports') }));
+    }
+    if (l.hasLight) {
+      const td = L.sunToday(l, Date.now()), need = LIGHT_HOURS[p.light] || LIGHT_HOURS.medium;
+      const stat = (v, label) => h('div', { class: 'sunstat' }, h('b', { text: L.fmtMins(v) }), h('span', { class: 'muted', text: label }));
+      const sc = h('canvas', { class: 'chart', width: 600, height: 220 });
+      wrap.append(h('h3', { text: 'Sunlight' }), h('div', { class: 'row' }, stat(td.sun, 'direct sun today'), stat(td.lit, 'daylight today')),
+        h('p', { class: 'muted', text: `${L.sunVerdict(p, td, new Date().getHours())}. ${p.name} likes ${LIGHT_WORDS[p.light].toLowerCase()}, ` +
+          (need.sun ? `about ${need.sun} h of sun a day.` : `about ${need.lit} h of daylight.`) + ` Light right now: ${l.light ?? '-'}%.` }),
+        sc);
+      sunChart(sc);
+    }
     const next = L.nextCareDates(c, p, Date.now()), dueKinds = new Set(L.careDue(c, p, Date.now(), l).map(j => j.kind));
     const job = (label, key, kind, when, extra) => h('li', {}, h('div', { class: 'grow' }, h('b', { text: label }), ' ',
       when === null ? h('span', { class: 'muted', text: extra || 'not needed now' }) : dueKinds.has(kind) ? h('span', { class: 'tag due', text: 'due' }) : h('span', { class: 'muted', text: 'next ' + fmtDate(when) })),
@@ -403,22 +447,39 @@ SHEETS.care = body => {
       job('Plant food', 'fed', 'feed', next.feed, 'resting for winter'),
       job('Turn the pot', 'rotated', 'light', next.rotate, 'best left still'),
       job('Bigger pot', 'repotted', 'repot', next.repot)));
-    if (l.hasLight) wrap.append(h('p', { class: 'muted', text: `Light right now: ${l.light}%. Likes: ${LIGHT_WORDS[p.light]}.` }));
-    else wrap.append(h('p', { class: 'muted', text: `Light: ${LIGHT_WORDS[p.light]}.` }));
-    wrap.append(h('p', { class: 'muted', text: p.tip }));
+    if (!l.hasLight) wrap.append(h('p', { class: 'muted', text: `Light: ${LIGHT_WORDS[p.light]}.` }));
+    wrap.append(h('p', { class: 'muted', text: p.tip }),
+      h('p', {}, h('button', { class: 'btn', text: `${careGuide(settings().plant).name.split(' (')[0]} care guide`, onclick: () => openSheet('guide', settings().plant) })));
   };
   draw();
   return draw;
 };
-function bar(m, p) {
+function bar(m, p, noTarget = false) {
   const el = h('div', { class: 'progress' }, h('i', { style: `width:${m ?? 0}%;background:${m < p.min ? '#e0a33a' : m > p.max ? '#3d63b8' : '#4fa3d9'}` }));
   for (const v of [p.min, p.max]) el.append(h('b', { style: `left:${v}%;background:#3d7052` }));
-  el.append(h('b', { style: `left:${p.target}%` }));
+  if (!noTarget) el.append(h('b', { style: `left:${p.target}%` }));
   return el;
 }
-function chart(cv, p) {
+// Hours of daylight (pale) and direct sun (orange) for the last 7 days.
+function sunChart(cv) {
   const c = cv.getContext('2d'), W = cv.width, H = cv.height, now = Date.now();
-  const pts = Object.values(S.dev.history || {}).filter(x => x && now - x.t < 7 * L.DAY).sort((a, b) => a.t - b.t);
+  const days = L.sunWeek(S.dev.sun, live(), now);
+  const top = Math.max(12 * 60, ...days.map(d => d.lit || 0)), base = H - 30, Y = v => base - (base - 14) * v / top, bw = (W - 40) / 7;
+  c.fillStyle = '#fffaf0'; c.fillRect(0, 0, W, H);
+  c.strokeStyle = '#e8dcc0'; c.lineWidth = 1; c.fillStyle = '#7a5a44'; c.font = '18px system-ui';
+  for (let hr = 4; hr * 60 <= top; hr += 4) { c.beginPath(); c.moveTo(30, Y(hr * 60)); c.lineTo(W - 8, Y(hr * 60)); c.stroke(); c.fillText(hr + 'h', 2, Y(hr * 60) + 6); }
+  days.forEach((d, i) => {
+    const x = 36 + i * bw;
+    if (d.lit != null) { c.fillStyle = '#f3d28a'; c.fillRect(x, Y(d.lit), bw - 12, base - Y(d.lit)); }
+    if (d.sun) { c.fillStyle = '#e8862f'; c.fillRect(x + 6, Y(d.sun), bw - 24, base - Y(d.sun)); }
+    c.fillStyle = '#7a5a44'; c.font = '20px system-ui';
+    c.fillText(i === 6 ? 'today' : d.date.toLocaleDateString(undefined, { weekday: 'short' }), x, H - 6);
+  });
+  if (days.every(d => d.lit == null)) { c.fillStyle = '#7a5a44'; c.fillText('The light sensor is still counting its first day', 60, H / 2); }
+}
+function chart(cv, p, key = 'm') {
+  const c = cv.getContext('2d'), W = cv.width, H = cv.height, now = Date.now();
+  const pts = Object.values(S.dev.history || {}).filter(x => x && typeof x[key] === 'number' && now - x.t < 7 * L.DAY).sort((a, b) => a.t - b.t).map(x => ({ t: x.t, m: x[key] }));
   const X = t => 10 + (W - 20) * (1 - (now - t) / (7 * L.DAY)), Y = m => H - 12 - (H - 24) * m / 100;
   c.fillStyle = 'rgba(79,163,217,.12)'; c.fillRect(10, Y(p.max), W - 20, Y(p.min) - Y(p.max));
   c.strokeStyle = '#3d7052'; c.setLineDash([6, 6]); c.lineWidth = 2;
@@ -441,6 +502,101 @@ async function waterNow(btn) {
   } catch (e) { S.lastReqN = 0; toast('Could not send: ' + e.message); }
   if (S.sheet && S.sheet.live) S.sheet.live();
 }
+
+// One of the other plants (ports 2-5).
+SHEETS.port = (body, key) => {
+  const wrap = h('div');
+  body.append(wrap);
+  const draw = () => {
+    const x = L.portList(live(), settings()).find(q => q.key === key);
+    wrap.innerHTML = '';
+    if (!x) { wrap.append(h('p', { text: 'This port is not on the board any more.' })); return; }
+    const p = x.profile;
+    wrap.append(h('h2', { text: x.name }),
+      h('div', { class: 'row' }, h('div', { class: 'big', text: x.on ? x.m + '%' : '--' }),
+        h('div', { class: 'grow' }, h('b', { text: x.on ? L.soilWord(x.m, p) : 'Nothing plugged in' }),
+          h('div', { class: 'muted', text: `Port ${x.n} on the case` + (x.plant ? ` · ${p.name}` : '') }))),
+      x.on ? bar(x.m, p, true) : h('p', { class: 'muted', text: `Plug a moisture sensor into port ${x.n} and it shows up here within a couple of minutes.` }),
+      h('p', { class: 'muted', text: x.plant ? `Happy between ${p.min}% and ${p.max}%. ${p.tip}` : 'Pick which plant this is, so the app knows when it is thirsty.' }));
+    const ch = h('canvas', { class: 'chart', width: 600, height: 260 });
+    wrap.append(h('h3', { text: 'Last 7 days' }), ch); chart(ch, p, 'm' + x.n);
+    const tips = x.on ? tipsFor(x) : [];
+    if (tips.length) wrap.append(h('h3', { text: 'Care tips' }), tipList(tips));
+    if (live().hasLight && !x.byBox) wrap.append(h('p', { class: 'muted', text: 'Sun tips are off for this plant because it does not sit by the case. Turn them on in Sensor ports if it does.' }));
+    wrap.append(h('p', { class: 'row' },
+      x.plant ? h('button', { class: 'btn', text: 'Care guide', onclick: () => openSheet('guide', x.plant) }) : null,
+      h('button', { class: 'btn small', text: 'Rename or change plant', onclick: () => openSheet('ports') })));
+  };
+  draw();
+  return draw;
+};
+
+// Names and plant types for the sensor ports on the case.
+SHEETS.ports = body => {
+  const s = settings(), list = L.portList(live(), s), cur = s.ports || {}, fields = {};
+  let mainPick = null;
+  body.append(h('h2', { text: 'Sensor ports' }),
+    h('p', { class: 'muted', text: 'Each moisture sensor plugs into a numbered port on the case. Port 1 is the pet\'s own plant.' }));
+  const ul = h('ul', { class: 'list' });
+  for (const x of list) {
+    const state = h('span', { class: 'muted', text: x.on ? ` · ${x.m}% now` : ' · nothing plugged in' });
+    const plantPick = (val, first) => { const sel = h('select', {}, first ? h('option', { value: '', text: first }) : null, ...PLANTS.filter(q => q.key !== 'custom' || !first).map(q => h('option', { value: q.key, text: q.name }))); sel.value = val; return sel; };
+    if (x.main) {
+      mainPick = plantPick(plantByKey(s.plant).key, null);
+      ul.append(h('li', { style: 'display:block' }, h('b', { text: `Port 1: ${x.name}` }), state, h('div', { class: 'muted', text: 'The pet\'s own plant, and the one the pump waters.' }), mainPick));
+      continue;
+    }
+    const name = h('input', { value: (cur[x.key] || {}).name || '', maxlength: 16, placeholder: `Plant ${x.n}` });
+    const pick = plantPick((cur[x.key] || {}).plant || '', 'Which plant?');
+    const byBox = h('input', { type: 'checkbox' }); byBox.checked = !!(cur[x.key] || {}).byBox;
+    fields[x.key] = { name, pick, byBox };
+    ul.append(h('li', { style: 'display:block' }, h('b', { text: `Port ${x.n}` }), state, name, pick,
+      h('label', { class: 'muted', style: 'display:flex;gap:8px;align-items:center;margin-top:6px' }, byBox, 'Sits right by the case (use its sun reading)')));
+  }
+  body.append(ul, h('p', {}, h('button', { class: 'btn primary', text: 'Save', onclick: async () => {
+    const ports = {};
+    for (const [k, f] of Object.entries(fields)) {
+      const nm = f.name.value.trim().slice(0, 16), pl = f.pick.value;
+      if (!nm && !pl) continue;
+      const base = pl ? plantByKey(pl) : null;
+      ports[k] = { name: nm, plant: pl || '', min: base ? base.min : 0, max: base ? base.max : 100 };
+      if (f.byBox.checked) ports[k].byBox = true;
+    }
+    const patch = { ports: Object.keys(ports).length ? ports : null };
+    // a new plant on port 1 starts from that plant's numbers, like Menu > Choose plant
+    if (mainPick && mainPick.value !== plantByKey(s.plant).key) Object.assign(patch, { plant: mainPick.value, custom: null, target: null });
+    if (await saveSettings(patch)) { toast('Saved'); closeSheet(); }
+  } })));
+};
+
+// The care guide for one plant.
+SHEETS.guide = (body, key) => {
+  const g = careGuide(key);
+  const hrs = v => v >= 1 ? `${v} h` : v > 0 ? `${Math.round(v * 60)} min` : 'none';
+  const sec = (title, text) => [h('h3', { text: title }), h('p', { text })];
+  body.append(h('h2', { text: g.name }),
+    h('div', { class: 'row' },
+      h('div', { class: 'sunstat' }, h('b', { text: `${g.min}-${g.max}%` }), h('span', { class: 'muted', text: 'happy soil moisture' })),
+      h('div', { class: 'sunstat' }, h('b', { text: g.sunMin ? `${hrs(g.sunMin)}+` : `up to ${hrs(g.sunMax)}` }), h('span', { class: 'muted', text: 'direct sun a day' }))),
+    ...sec('Watering', g.water),
+    ...sec('Light and sun', `${g.light} About ${g.litHours} h of daylight a day, and ${g.sunMin ? `at least ${hrs(g.sunMin)}` : `no more than ${hrs(g.sunMax)}`} of direct sun.`),
+    ...sec('Repotting', g.repot),
+    ...sec('Plant food', g.feed),
+    ...sec('Air and temperature', g.air),
+    ...sec('Pets', g.pets));
+  if (g.signs && g.signs.length) body.append(h('h3', { text: 'If you see...' }), h('ul', { class: 'list' }, g.signs.map(([sign, fix]) => h('li', { style: 'display:block' }, h('b', { text: sign + ': ' }), fix))));
+  body.append(...sec('After repotting', AFTER_REPOT),
+    ...sec('Where the sensor goes', 'Push it in up to the line on the sensor, halfway between the stem and the edge of the pot, where most roots are. Keep the electronics at the top dry. Moving it changes the reading a little, so leave it in one place.'),
+    h('p', { class: 'muted', text: 'General guidance for the plant. Every home is different, so go by how the plant looks too.' }));
+};
+// Browse every plant's care guide.
+SHEETS.guides = body => {
+  const q = h('input', { type: 'search', placeholder: 'Search plants' }), ul = h('ul', { class: 'list' });
+  const fill = () => { ul.innerHTML = ''; for (const pl of PLANTS.filter(x => x.key !== 'custom' && x.name.toLowerCase().includes(q.value.toLowerCase())))
+    ul.append(h('li', { class: 'pick', onclick: () => openSheet('guide', pl.key) }, h('div', { class: 'grow' }, h('b', { text: pl.name }), h('div', { class: 'muted', text: LIGHT_WORDS[pl.light] })), '›')); };
+  q.oninput = fill; fill();
+  body.append(h('h2', { text: 'Care guides' }), q, ul);
+};
 
 SHEETS.notes = body => {
   const d = S.dev, st = settings(), notes = d.notes || {};
@@ -616,11 +772,13 @@ SHEETS.holiday = (body, hd) => {
 
 SHEETS.menu = body => {
   const item = (label, sub, go) => h('li', { class: 'pick', onclick: go }, h('div', { class: 'grow' }, h('b', { text: label }), h('div', { class: 'muted', text: sub })), '›');
-  const p = profile();
+  const p = profile(), ports = L.portList(live(), settings());
   let taps = 0;
   body.append(h('h2', { text: 'Menu' }), h('ul', { class: 'list' },
     item('Choose plant', p.name, () => openSheet('plants')),
     item('Watering and care settings', `Water to ${p.target}%, max ${p.maxSecs} s`, () => openSheet('plantset')),
+    ports.length > 1 ? item('Sensor ports', `${ports.filter(x => x.on).length} of ${ports.length} have a sensor plugged in`, () => openSheet('ports')) : null,
+    item('Care guides', 'Watering, light, repotting and more for each plant', () => openSheet('guides')),
     item('Names', `${settings().petName || 'Sprout'}`, () => openSheet('names')),
     item('Certificates', 'Photos for the certificate frames', () => openSheet('certs')),
     item('Phone alerts', 'Get a ping when the plant needs you', () => openSheet('alerts')),
@@ -719,7 +877,10 @@ SHEETS.code = body => {
 SHEETS.help = body => {
   body.append(h('h2', { text: 'Help' }),
     h('h3', { text: 'The numbers look wrong' }),
-    h('p', { text: 'The moisture sensor needs a one-time check: hold it in the air, then in a glass of water, and put the two readings in the plant sketch (DRY_RAW and WET_RAW). Raw reading now: ' + (live().raw ?? '-') + '.' }),
+    h('p', { text: 'Each moisture sensor needs a one-time check: hold it in the air, then stand it in a glass of water, and put the two readings in the plant sketch (DRY_MV and WET_MV in config.h, one pair per port). Readings now: ' +
+      L.portList(live(), settings()).map(x => `port ${x.n} ${x.mv ?? (x.main ? live().raw : null) ?? '-'} mV`).join(', ') + '.' }),
+    h('h3', { text: 'Sun time looks wrong' }),
+    h('p', { text: 'The sun timer counts minutes when the light sensor reads at or above SUN_PCT (direct sun) and DAYLIGHT_PCT (daylight) in config.h. Light right now: ' + (live().light ?? '-') + '%. Check the number in shade and in sun, and set the two levels between them.' }),
     h('h3', { text: 'Watering did not start' }),
     h('p', { text: 'The pump only runs when the soil is below the stop level, the plant is online, and it has rested since the last watering. The reason is shown under "Water now".' }),
     h('h3', { text: 'Add to home screen' }),

@@ -23,6 +23,24 @@
             ".validate": "$slot.matches(/^s[0-9]{1,3}$/)"
           }
         },
+        "sun": {
+          "$slot": {
+            ".validate": "$slot.matches(/^s[0-9]{1,2}$/) && newData.hasChildren(['d', 'sun', 'lit']) && newData.child('d').isString() && newData.child('d').val().length == 10 && newData.child('sun').isNumber() && newData.child('lit').isNumber()"
+          }
+        },
+        "settings": {
+          "ports": {
+            "$p": {
+              ".validate": "$p.matches(/^p[2-5]$/)",
+              "name": {
+                ".validate": "newData.isString() && newData.val().length <= 16"
+              },
+              "byBox": {
+                ".validate": "newData.isBoolean()"
+              }
+            }
+          }
+        },
         "home": {
           "placed": {
             "$k": {

@@ -1,11 +1,15 @@
 /*
   Plant Buddy board sketch (Seeed XIAO ESP32C3)
   - Wi-Fi setup page: on first start (or BOOT held 5 s) join the "PlantBuddy-Setup" Wi-Fi from a phone and pick the home Wi-Fi.
-  - Sends soil moisture, motion and light to Firebase, so the phone app works from anywhere.
-  - Waters on request from the app: short sips with soak pauses, stops at the target moisture or the max time.
+  - Sends soil moisture from up to 5 plug-in sensors, light and (optional) motion to Firebase,
+    so the phone app works from anywhere. Port 1 is on D1, ports 2-5 on an ADS1115 (I2C, D4/D5).
+  - Counts how long the plant gets direct sun and daylight each day (photocell on D2).
+  - Waters port 1's plant on request from the app (if a pump is fitted): short sips with soak pauses,
+    stops at the target moisture or the max time.
   - Free phone alerts through ntfy.sh (topic is set in the app under Phone alerts).
 
-  Libraries (Arduino Library Manager): "WiFiManager" by tzapu, "ArduinoJson" by Benoit Blanchon (v7).
+  Libraries (Arduino Library Manager): "WiFiManager" by tzapu, "ArduinoJson" by Benoit Blanchon (v7),
+  "Adafruit ADS1X15" by Adafruit (say yes to installing Adafruit BusIO with it).
   Board: XIAO_ESP32C3 (esp32 core 3.x). Tools > USB CDC On Boot: Enabled.
   Edit config.h first.
 */
@@ -18,9 +22,17 @@
 #include <Preferences.h>
 #include <time.h>
 #include "config.h"
+#if PORTS_FITTED > 1
+#include <Wire.h>
+#include <Adafruit_ADS1X15.h>   // only needed for ports 2-5
+#endif
 #include "pump_logic.h"
+#include "sensor_logic.h"
 
-#define FW_VERSION "1.0.0"
+#define FW_VERSION "1.1.0"
+#if PORTS_FITTED < 1 || PORTS_FITTED > 5
+#error "PORTS_FITTED must be 1 to 5"
+#endif
 
 Preferences prefs;
 Waterer waterer;
@@ -28,6 +40,7 @@ String deviceId, idToken, refreshToken, base;
 uint32_t tokenExpires = 0;
 int64_t lastReqN = 0;
 uint32_t lastLive = 0, lastPoll = 0, lastSettings = 0, lastMotionSent = 0, lastHistory = 0, bootBtnSince = 0;
+uint32_t lastLight = 0, lastSunSave = 0;
 uint32_t pumpPinOnSince = 0;
 bool pumpPin = false;
 WaterReq activeReq;
@@ -36,10 +49,18 @@ WaterReq activeReq;
 struct Prof { int min = 30, max = 75, target = 60, maxSecs = 12, burstSecs = 3, soakSecs = 20, cooldownMin = 30,
               feedDays = 30, winterFeed = 0, rotateDays = 14, tzOffset = 0; } prof;
 String petName = "Sprout", ntfyTopic;
+struct PortSet { String name; int min = 0; } portSet[5];   // names and "thirsty below" for ports 2-5, from the app
 bool alertDry = true, alertWet = true, alertWater = true, alertCare = true;
 int64_t careFed = 0, careRotated = 0, careStart = 0;
 
-// readings
+// readings. Port 1 is also kept in rawMoist / moist, which the watering and the pet use.
+MoistPort ports[5];
+#if PORTS_FITTED > 1
+Adafruit_ADS1115 ads;
+#endif
+bool adsOk = false;
+SunTimer sun;
+bool sunResumed = false, settingsLoaded = false;
 int rawMoist = 0, moist = 0, lightPct = -1;
 int minuteRing[30]; uint8_t ringN = 0, ringI = 0;
 int dryCount = 0, wetCount = 0;
@@ -58,15 +79,44 @@ void setPump(bool on) {
 }
 
 // ---------- sensors ----------
-bool sensorOk() { return rawMoist > 200 && rawMoist < 4000; }   // 0 or 4095 means unplugged
-void readSensors() {
+bool sensorOk() { return ports[0].on; }   // the 1M pull-down makes an empty socket read about 0 mV
+
+// Port 1 only: fast, used every loop while watering.
+void readMain() {
   long sum = 0;
-  for (int i = 0; i < 16; i++) { sum += analogRead(MOISTURE_PIN); delayMicroseconds(300); }
-  rawMoist = sum / 16;
-  moist = constrain((int)map(rawMoist, DRY_RAW, WET_RAW, 0, 100), 0, 100);
-#if HAS_LIGHT_SENSOR
-  lightPct = constrain((int)(analogRead(LIGHT_PIN) * 100L / 4095), 0, 100);
+  for (int i = 0; i < 16; i++) { sum += analogReadMilliVolts(MOISTURE_PIN); delayMicroseconds(300); }
+  int mv = sum / 16;
+  ports[0].update(mv, DRY_MV[0], WET_MV[0]);
+  rawMoist = mv; moist = ports[0].pct;
+}
+
+#if PORTS_FITTED > 1
+int readAdsMv(uint8_t ch) {
+  long sum = 0;
+  for (int i = 0; i < 4; i++) sum += ads.readADC_SingleEnded(ch);
+  return (int)(ads.computeVolts((int16_t)(sum / 4)) * 1000.0f);
+}
+#else
+int readAdsMv(uint8_t) { return 0; }
 #endif
+
+void readLight() {
+#if HAS_LIGHT_SENSOR
+  long sum = 0;
+  for (int i = 0; i < 8; i++) sum += analogRead(LIGHT_PIN);
+  lightPct = constrain((int)(sum / 8 * 100L / 4095), 0, 100);
+#endif
+}
+
+// Every port, about once a minute.
+void readSensors() {
+  readMain();
+  for (int i = 1; i < PORTS_FITTED; i++) {
+    if (!adsOk) { ports[i].on = false; continue; }
+    if (ports[i].update(readAdsMv(i - 1), DRY_MV[i], WET_MV[i]))
+      Serial.printf("[port %d] sensor %s\n", i + 1, ports[i].on ? "plugged in" : "unplugged");
+  }
+  readLight();
 }
 
 int64_t epochMs() {
@@ -155,6 +205,13 @@ void loadSettings() {
   prof.tzOffset = d["tzOffset"] | prof.tzOffset;
   petName = d["petName"] | "Sprout";
   ntfyTopic = d["ntfyTopic"] | "";
+  JsonObject ps = d["ports"];
+  for (int i = 1; i < 5; i++) {
+    JsonObject q = ps["p" + String(i + 1)];
+    portSet[i].name = (const char *)(q["name"] | "");
+    portSet[i].min = q["min"] | 0;
+  }
+  settingsLoaded = true;
   JsonObject a = d["alerts"];
   if (!a.isNull()) { alertDry = a["dry"] | true; alertWet = a["wet"] | true; alertWater = a["water"] | true; alertCare = a["care"] | true; }
   if (fb("GET", "/care", "", &s) == 200 && !deserializeJson(d, s) && !d.isNull()) {
@@ -170,14 +227,72 @@ void sendLive() {
   if (lightPct >= 0) d["light"] = lightPct;
   d["pump"] = !HAS_PUMP ? "none" : waterer.busy() ? "running" : "ready";
   d["sensorOk"] = sensorOk();
+  d["nPorts"] = PORTS_FITTED; d["adc"] = PORTS_FITTED == 1 || adsOk;
+  JsonObject po = d["ports"].to<JsonObject>();
+  for (int i = 0; i < PORTS_FITTED; i++) {
+    JsonObject q = po["p" + String(i + 1)].to<JsonObject>();
+    q["on"] = ports[i].on; q["mv"] = ports[i].mv;
+    if (ports[i].on) q["m"] = ports[i].pct;
+  }
+#if HAS_LIGHT_SENSOR
+  if (sun.started) {
+    char ds[11]; dayString(sun.day, ds);
+    d["sunDay"] = ds; d["sunMin"] = sun.sunMin(); d["litMin"] = sun.litMin();
+  }
+#endif
   String b; serializeJson(d, b);
   fb("PATCH", "/live", b);
+}
+
+// One line per minute in the Serial Monitor, for calibrating: the mV numbers go in DRY_MV / WET_MV.
+void printReadings() {
+  for (int i = 0; i < PORTS_FITTED; i++) {
+    if (i && !adsOk) { Serial.printf("port %d: no ADS1115 | ", i + 1); continue; }
+    if (ports[i].on) Serial.printf("port %d: %d%% (%d mV) | ", i + 1, ports[i].pct, ports[i].mv);
+    else Serial.printf("port %d: empty (%d mV) | ", i + 1, ports[i].mv);
+  }
+#if HAS_LIGHT_SENSOR
+  Serial.printf("light %d%% | sun today %d min, daylight %d min\n", lightPct, sun.sunMin(), sun.litMin());
+#else
+  Serial.println();
+#endif
+}
+
+// ---------- sun timer ----------
+// Today's minutes go to /sun/s0../s13 (one slot per day, reused every 2 weeks), so the app can show a week.
+void saveSun() {
+  if (!sun.started) return;
+  char ds[11]; dayString(sun.day, ds);
+  JsonDocument d; d["d"] = ds; d["sun"] = sun.sunMin(); d["lit"] = sun.litMin();
+  String b; serializeJson(d, b);
+  fb("PUT", "/sun/s" + String(sun.day % 14), b);
+}
+
+void tickSun(uint32_t now) {
+#if HAS_LIGHT_SENSOR
+  int64_t t = epochMs();
+  if (!t || !settingsLoaded) return;   // needs the time and her time zone first
+  long today = SunTimer::dayOf(t, prof.tzOffset);
+  if (!sunResumed) {   // after a restart, carry on from what was saved today
+    sunResumed = true;
+    String s; JsonDocument d;
+    char ds[11]; dayString(today, ds);
+    if (fb("GET", "/sun/s" + String(today % 14), "", &s) == 200 && !deserializeJson(d, s) && !d.isNull() && String((const char *)(d["d"] | "")) == ds)
+      sun.begin(today, now, (uint32_t)(d["sun"] | 0) * 60, (uint32_t)(d["lit"] | 0) * 60);
+    else sun.begin(today, now);
+    return;
+  }
+  if (sun.willRoll(today)) { saveSun(); lastSunSave = now; }   // finish yesterday before starting today
+  readLight();
+  sun.sample(today, now, lightPct, SUN_PCT, DAYLIGHT_PCT);
+#endif
 }
 
 void saveHistory() {   // one reading every 30 minutes, kept for 7 days in 336 slots that get reused
   int64_t now = epochMs(); if (!now) return;
   int slot = (int)((now / 1800000) % 336);
   JsonDocument d; d["m"] = moist; d["t"][".sv"] = "timestamp";
+  for (int i = 1; i < PORTS_FITTED; i++) if (ports[i].on) d["m" + String(i + 1)] = ports[i].pct;
   String b; serializeJson(d, b);
   fb("PUT", "/history/s" + String(slot), b);
 }
@@ -190,7 +305,16 @@ int localDay(int *hour) {
   return tmv.tm_yday + tmv.tm_year * 400;
 }
 
+void checkPortAlerts() {
+  for (int i = 1; i < PORTS_FITTED; i++) {
+    if (!ports[i].wantsDryAlert(portSet[i].min, millis()) || !alertDry) continue;
+    String nm = portSet[i].name.length() ? portSet[i].name : "The plant on port " + String(i + 1);
+    notify(nm + " is thirsty", "Soil is at " + String(ports[i].pct) + "%. Time for a drink.", "droplet");
+  }
+}
+
 void checkAlerts() {
+  checkPortAlerts();
   if (!sensorOk()) return;
   // thirsty: 3 readings in a row below the plant's range, at most every 12 hours
   dryCount = moist < prof.min ? dryCount + 1 : 0;
@@ -223,6 +347,7 @@ void checkAlerts() {
 
 // Notices a hand watering (moisture jumps 15% within 30 minutes) so the app shows the rain scene.
 void checkManualWatering() {
+  if (!sensorOk()) { ringN = 0; ringI = 0; return; }   // starts fresh when the sensor is plugged back in
   minuteRing[ringI] = moist; ringI = (ringI + 1) % 30; if (ringN < 30) ringN++;
   int lo = 100; for (int i = 0; i < ringN; i++) lo = min(lo, minuteRing[i]);
   bool recentPump = waterer.hasWatered && millis() - waterer.lastEnd < 30UL * 60000;
@@ -277,7 +402,7 @@ void pollWater() {
   WaterReq r;
   r.n = n; r.target = q["target"] | prof.target; r.maxSecs = q["maxSecs"] | prof.maxSecs;
   r.burstSecs = q["burstSecs"] | prof.burstSecs; r.soakSecs = q["soakSecs"] | prof.soakSecs; r.atMs = q["at"] | (int64_t)0;
-  readSensors();
+  readMain();
   WResult why = waterer.begin(r, epochMs(), millis(), moist, sensorOk(), (uint32_t)prof.cooldownMin * 60000UL, HAS_PUMP);
   if (why != W_NONE) { finishWatering(why, n, moist, false); return; }
   activeReq = r;
@@ -309,9 +434,22 @@ String makeId() {
 void setup() {
   pinMode(PUMP_PIN, OUTPUT); setPump(false);   // first thing: pump off
   Serial.begin(115200);
-  pinMode(PIR_PIN, INPUT); pinMode(BOOT_BTN, INPUT_PULLUP);
+  pinMode(BOOT_BTN, INPUT_PULLUP);
+#if HAS_PIR
+  pinMode(PIR_PIN, INPUT_PULLDOWN);
+#endif
+#if HAS_WIFI_BTN
+  pinMode(WIFI_BTN_PIN, INPUT_PULLUP);
+#endif
   analogReadResolution(12);
   delay(500);
+#if PORTS_FITTED > 1
+  Wire.begin();   // SDA D4, SCL D5
+  adsOk = ads.begin(ADS1115_ADDR);
+  if (adsOk) ads.setGain(GAIN_ONE);   // 0 to 4.096 V, plenty for a 3.3 V sensor
+  if (adsOk) Serial.printf("[ports] ADS1115 found, ports 2-%d ready\n", PORTS_FITTED);
+  else Serial.println("[ports] no ADS1115 found on D4/D5, so only port 1 works. Check its wiring.");
+#endif
 
   prefs.begin("plantbuddy", false);
   deviceId = prefs.getString("id", "");
@@ -325,8 +463,9 @@ void setup() {
   configTime(0, 0, "pool.ntp.org", "time.google.com");
   dbTls.setInsecure();
   dbHttp.setReuse(true); dbHttp.setTimeout(8000);
-  readSensors();
+  readSensors(); delay(50); readSensors();   // two readings: that's how a port decides a sensor is plugged in
   for (int i = 0; i < 30; i++) minuteRing[i] = moist;
+  printReadings();
   loadSettings(); lastSettings = millis();
   sendLive(); lastLive = millis();
 }
@@ -336,7 +475,7 @@ void loop() {
 
   // ---- watering runs first, and no network calls while the pump is on ----
   if (waterer.busy()) {
-    readSensors();
+    readMain();
     WResult r = waterer.tick(now, moist, sensorOk(), false);
     if (r == W_NONE) r = waterer.failsafe(now);
     setPump(waterer.pumpOn());
@@ -350,24 +489,33 @@ void loop() {
   // independent safety net: pump pin must never stay on while nothing is watering
   if (pumpPin && now - pumpPinOnSince > 6000) setPump(false);
 
-  // ---- hold BOOT 5 s: Wi-Fi setup page ----
-  if (digitalRead(BOOT_BTN) == LOW) {
+  // ---- hold BOOT (or the Wi-Fi button on the case) 5 s: Wi-Fi setup page ----
+  bool btn = digitalRead(BOOT_BTN) == LOW;
+#if HAS_WIFI_BTN
+  btn = btn || digitalRead(WIFI_BTN_PIN) == LOW;
+#endif
+  if (btn) {
     if (!bootBtnSince) bootBtnSince = now;
     else if (now - bootBtnSince > 5000) { setPump(false); Serial.println("[wifi] setup page"); startWiFi(true); bootBtnSince = 0; }
   } else bootBtnSince = 0;
 
+#if HAS_PIR
   // ---- motion: tell the app right away so the pet waves ----
   if (digitalRead(PIR_PIN) == HIGH && (lastMotionSent == 0 || now - lastMotionSent > 15000)) {
     lastMotionSent = now;
     fb("PATCH", "/live", "{\"motion\":{\".sv\":\"timestamp\"}}");
   }
+#endif
+
+  if (now - lastLight >= LIGHT_EVERY_MS) { lastLight = now; tickSun(now); }
+  if (sun.started && now - lastSunSave > SUN_SAVE_EVERY_MS) { lastSunSave = now; saveSun(); }
 
   if (now - lastPoll > POLL_EVERY_MS) { lastPoll = now; pollWater(); }
 
   if (now - lastLive > LIVE_EVERY_MS) {
     lastLive = now;
     readSensors();
-    Serial.printf("moisture %d%% (raw %d) light %d%%\n", moist, rawMoist, lightPct);
+    printReadings();
     sendLive();
     checkManualWatering();
     checkAlerts();

@@ -70,3 +70,9 @@ canvas.chart { width: 100%; height: 130px; display: block; background: #fffaf0; 
 .grid .item.locked img { filter: grayscale(1) brightness(1.15); opacity: .45; }
 img.thumb { width: 52px; height: 40px; object-fit: cover; border: 2px solid var(--ink); border-radius: 4px; }
 img.cert { display: block; width: 100%; height: auto; border: 6px solid #b8862f; outline: 2px solid var(--ink); border-radius: 3px; background: #fff; box-shadow: 4px 4px 0 rgba(0,0,0,.2); }
+
+/* sun timer and sensor ports (1.3) */
+.sunstat { flex: 1; min-width: 120px; background: #fff3d6; border: 2px solid #f3d28a; border-radius: 10px; padding: 6px 10px; }
+.sunstat b { display: block; font-size: 22px; }
+.list li .progress { margin-top: 6px; height: 10px; }
+.list li select, .list li input { margin-top: 6px; }

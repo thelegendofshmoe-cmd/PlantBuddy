@@ -8,22 +8,41 @@
 // Your GitHub Pages address for the app (used to print the pairing link)
 #define APP_URL           "https://thelegendofshmoe-cmd.github.io/PlantBuddy/"
 
-// Pins (XIAO ESP32C3 labels). Always use the D-names.
-#define MOISTURE_PIN  D1
-#define LIGHT_PIN     D2
-#define PIR_PIN       D10
+// ---- Pins (XIAO ESP32C3 labels). Always use the D-names. ----
+#define MOISTURE_PIN  D1      // port 1 (the pet's plant, and the one the pump waters)
+#define LIGHT_PIN     D2      // photocell
 #define PUMP_PIN      D3      // to the MOSFET gate (or transistor base through 1k)
-#define BOOT_BTN      9       // the BOOT button: hold 5 s while running to set up Wi-Fi again
+#define PIR_PIN       D10     // only used if HAS_PIR is 1
+#define WIFI_BTN_PIN  D7      // the Wi-Fi button on the case (to GND). Hold 5 s for the Wi-Fi setup page.
+#define BOOT_BTN      9       // the BOOT button on the board does the same
+// The ADS1115 uses I2C: SDA = D4, SCL = D5. Leave D0 free: it is a start-up pin on this board.
 
-#define HAS_PUMP          1   // 0 until the pump is wired
-#define HAS_LIGHT_SENSOR  0   // 1 once the photoresistor is on D2
+// ---- What is fitted ----
+#define PORTS_FITTED      5   // moisture sockets on the case: 1 = just port 1 (no ADS1115 needed), up to 5
+#define HAS_LIGHT_SENSOR  1   // photocell from 3V3 to D2, with a resistor from D2 to GND (1k is best for sun)
+#define HAS_PUMP          0   // 1 once the pump is wired (it waters the plant on port 1)
+#define HAS_PIR           0   // 1 if a motion sensor is on D10
+#define HAS_WIFI_BTN      1   // 1 if the case has the Wi-Fi button wired to D7
 #define PUMP_ACTIVE_HIGH  1   // 1 for a MOSFET or NPN transistor. Many relay boards switch on LOW: set 0 for those.
+#define ADS1115_ADDR   0x48   // ADDR pin to GND (the usual)
 
-// Moisture calibration: raw reading in dry air and in a glass of water (Serial Monitor shows "raw").
-#define DRY_RAW  3000
-#define WET_RAW  1300
+// ---- Moisture calibration, one pair per port, in millivolts ----
+// The Serial Monitor prints every port's mV each minute. Write down the number with the sensor
+// in dry air (DRY) and standing in a glass of water up to the line (WET).
+// Each sensor is a little different, so calibrate the sensor that lives on each port.
+//                         port 1  port 2  port 3  port 4  port 5
+static const int DRY_MV[5] = { 2450,   2450,   2450,   2450,   2450 };
+static const int WET_MV[5] = { 1100,   1100,   1100,   1100,   1100 };
+
+// ---- Sun timer ----
+// Light % (0-100) from the photocell. The Serial Monitor shows "light ..%" every minute:
+// note it in shade, in bright daylight and in direct sun, and set these between them.
+#define SUN_PCT        80     // at or above = direct sun
+#define DAYLIGHT_PCT   35     // at or above = daylight (counts toward "hours of light")
+#define LIGHT_EVERY_MS 10000UL   // how often the photocell is checked
 
 // How often things happen
 #define LIVE_EVERY_MS     60000UL   // send moisture, light and Wi-Fi strength
 #define POLL_EVERY_MS      3000UL   // check for "Water now"
 #define SETTINGS_EVERY_MS 300000UL  // re-read plant settings and care dates
+#define SUN_SAVE_EVERY_MS 600000UL  // save today's sun minutes (so a restart keeps them)

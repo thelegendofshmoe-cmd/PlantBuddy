@@ -11,7 +11,10 @@ Everything here runs on free plans: Firebase **Spark** (no card needed), **GitHu
 | `web/art/` | Every picture the app uses, loaded by file name (see "Swapping in new art"). |
 | `firebase/database.rules.json` | Security rules to paste into Firebase. |
 | `esp32/plant_buddy_app/` | Arduino sketch for the XIAO ESP32C3. Edit `config.h` only. |
-| `wiring.png` | Wiring for the moisture sensor, light sensor, PIR and pump. |
+| `wiring.png` | Wiring for the sensor box: 5 moisture ports, the photocell and the Wi-Fi button. |
+| `QUICKSTART_ONE_PORT.md` | One plant and the sun timer with parts you already have (no ADS1115, PC fan socket instead of GX12). |
+| `wiring_pump.png` | The pump driver, for when you add the pump later. |
+| `case/` | The 3D printed sensor box: `plant_buddy_case.scad` (every size is a setting), the STL files and preview pictures. |
 | `ADDING_ITEMS.md` | How to add furniture and holiday decor (Nano Banana sheets). |
 | `tools/` | Test scripts, the stand-in Firebase used for testing, and `cut_sheet.py`, which cuts a Nano Banana item sheet into decor items. Not needed to run anything. |
 
@@ -22,6 +25,17 @@ Everything here runs on free plans: Firebase **Spark** (no card needed), **GitHu
 3. Nothing changes on the board, so no need to flash it again.
 
 Her room starts with the same furniture as before, and she can move it from there.
+
+## Updating to 1.3 (sensor ports and sun time)
+
+1.3 lets one board read up to 5 moisture sensors that plug into jacks on the case, and counts how long the plant sits in direct sun each day.
+
+1. Upload the new `web/` contents over the old ones on GitHub (same as step 3).
+2. **Paste the new rules** (Firebase > Realtime Database > Rules, replace everything, **Publish**). The app works without this, but the new rules check the sun history and the names of the extra plants.
+3. Arduino IDE: for ports 2-5, install **Adafruit ADS1X15** in the Library Manager (say yes when it offers Adafruit BusIO too). One port needs no new library. Then flash the new sketch (step 4). Your Firebase values and `APP_URL` in `config.h` are kept, but calibration is now in mV per port, so redo step 4.5.
+4. Build the sensor box (step 4b).
+
+A board still on the old sketch keeps working with the new app: it just shows one plant and no sun time.
 
 ## 1. Try it right now (demo mode)
 
@@ -65,14 +79,51 @@ The API key is fine to have in a public repo, that's normal for Firebase web app
 
 1. Wire it up as in `wiring.png`. Do the first pump test with the pump in a cup of water, not the plant.
 2. Arduino IDE: board **XIAO_ESP32C3** (esp32 by Espressif, 3.x). **Tools > USB CDC On Boot: Enabled.**
-3. Library Manager: install **WiFiManager** (by tzapu) and **ArduinoJson** (by Benoit Blanchon, version 7).
+3. Library Manager: install **WiFiManager** (by tzapu), **ArduinoJson** (by Benoit Blanchon, version 7) and, for ports 2-5, **Adafruit ADS1X15** (by Adafruit, with Adafruit BusIO).
 4. Open `esp32/plant_buddy_app/plant_buddy_app.ino`, edit `config.h`:
    - Firebase values (step 2), `APP_URL` (step 3).
-   - `HAS_PUMP 1` once the pump is wired, `HAS_LIGHT_SENSOR 1` once the light sensor is on D2.
-   - Relay board instead of a MOSFET: `PUMP_ACTIVE_HIGH 0` if it clicks on when it should be off.
-5. **Calibrate moisture:** upload, open the Serial Monitor (115200). Every minute it prints `moisture ..% (raw ....)`. Note the raw number with the sensor in dry air, then standing in a glass of water up to the line. Put them in `DRY_RAW` and `WET_RAW`, upload again. (Seal the sensor's cut edges with clear nail polish so it lasts.)
-6. **Wi-Fi:** on first start the board makes a Wi-Fi called **PlantBuddy-Setup**. Join it from a phone, a page opens (or go to 192.168.4.1), pick the home Wi-Fi, type the password, Save. The page also shows the plant code. To change Wi-Fi later: hold the **BOOT** button for 5 seconds while it's running.
-7. The Serial Monitor prints the **pairing link**, like `https://thelegendofshmoe-cmd.github.io/plant-buddy/#d=K7Q2MZP9XW4RT8VNB3HD`. Save it.
+   - `PORTS_FITTED 5` is the number of moisture jacks on the case (1 means just D1, no ADS1115 needed).
+   - `HAS_LIGHT_SENSOR 1` with the photocell on D2. `HAS_WIFI_BTN 1` if you fitted the Wi-Fi button on D7.
+   - `HAS_PUMP 0` until the pump is wired. Then `HAS_PUMP 1`, and for a relay board instead of a MOSFET, `PUMP_ACTIVE_HIGH 0` if it clicks on when it should be off. The pump always waters the plant on port 1.
+5. **Calibrate moisture:** upload, open the Serial Monitor (115200). Every minute it prints a line like `port 1: 42% (1830 mV) | port 2: empty (3 mV) | ... | light 12% | sun today 0 min, daylight 95 min`. For each sensor, note the mV in dry air, then standing in a glass of water up to the line. Put them in `DRY_MV` and `WET_MV` (one number per port, port 1 first), upload again. Sensors differ, so each port gets its own pair. An empty port reads close to 0 mV and shows as "nothing plugged in" in the app. (Seal each sensor's cut edges with clear nail polish so it lasts.)
+6. **Sun time:** the light line shows 0-100%. On a sunny day note the % with the box in direct sun and in bright shade, and set `SUN_PCT` (counts as direct sun, default 80) and `DAYLIGHT_PCT` (counts as daylight, default 35) between them. The board counts the minutes of each per day, in her time zone, keeps 14 days, and picks up the count again after a restart.
+7. **Wi-Fi:** on first start the board makes a Wi-Fi called **PlantBuddy-Setup**. Join it from a phone, a page opens (or go to 192.168.4.1), pick the home Wi-Fi, type the password, Save. The page also shows the plant code. To change Wi-Fi later: hold the Wi-Fi button on the case (or the **BOOT** button) for 5 seconds while it's running.
+8. The Serial Monitor prints the **pairing link**, like `https://thelegendofshmoe-cmd.github.io/plant-buddy/#d=K7Q2MZP9XW4RT8VNB3HD`. Save it.
+
+## 4b. The sensor box (3D printed case)
+
+![case](case/preview_back.png)
+
+One box holds the board. Moisture sensors plug into numbered jacks on the back, the photocell looks up through the lid, and USB-C power goes in on the left. Port 1 is the plant the pet lives in; ports 2-5 are other plants she can name in the app.
+
+**Parts** (about 15-25 USD new, less from the parts drawer):
+
+| Part | How many | Notes |
+|---|---|---|
+| ADS1115 module (16-bit, 4 channels, I2C) | 1 | Adds ports 2-5. Skip it with `PORTS_FITTED 1`. |
+| GX12 3-pin aviation jack + plug pairs | 5 (one per port) | 12 mm thread, keyed, and the pins don't touch the wrong socket while you plug in. Buy one per sensor you'll own plus one per jack. |
+| Capacitive soil sensor v1.2 | 1 per plant | You have one already. |
+| Photocell (GL5528 or the one from your night light) | 1 | Sits in the lid. |
+| Resistors | 5 x 1k, 5 x 1M, 1 x 1k | 1k + 1M per port, 1k for the photocell. |
+| Perfboard 70 x 50 mm, female headers | 1 | XIAO and ADS1115 plug into headers so they can come out. |
+| 7 mm momentary push button | 1 (optional) | Wi-Fi setup from outside the box. |
+| M3 screws: 4 x 8 mm flat head (lid), 4 x 6 mm (perfboard) | 8 | Self-tapping into the plastic. |
+| Stick-on rubber feet, 10 mm | 4 (optional) | Pockets are in the floor. |
+
+**Reuse ideas:** a 3-pin PC fan connector and extension cable (black, red, yellow) can stand in for the GX12 jacks: set `jack_type = "fan3"` in the case file for slots that the fan socket glues into, and remember fan plugs aren't keyed against the wrong way as well as GX12s, and they aren't sealed. An old USB cable makes a good sensor lead (use 3 of its 4 wires). The photocell from a thrift-store night light works. Old ADS1115s turn up on scrap sensor boards less often, so that one is likely a purchase.
+
+**Print:** PLA or PETG, 0.2 mm layers, 3 walls, 20% infill, no supports. `plant_buddy_base.stl` open side up, `plant_buddy_lid.stl` as exported (top face down). Print `plant_buddy_fit_test.stl` first (10 minutes): try a GX12 jack, your USB-C cable, the photocell, the button and an M3 screw in it. If anything is tight or loose, change the size in `plant_buddy_case.scad` (open it in OpenSCAD, the free one, sizes are at the top), press F6, then File > Export > STL with `part` set to `"base"` or `"lid"`.
+
+**Measure before printing:** the USB-C hole height (`usb_z`) assumes the XIAO sits in female headers on the perfboard on the 5 mm standoffs. If you solder the XIAO straight to the perfboard, set `usb_z` to about 11.7. Put the XIAO at the left edge of the perfboard with its USB-C port flush with the edge, centred 16 mm from the front (`usb_y`). Cable ends wider than about 12.5 x 7.5 mm won't reach; most phone cables fit.
+
+**Build order:**
+1. Solder the 1k and 1M for each port on the perfboard (see `wiring.png`), then the photocell's 1k.
+2. Push each GX12 jack through the back from outside, tighten the nut inside. Wire pin 1 GND, pin 2 3.3V, pin 3 to its 1k. Port 1 (marked 1, on the left when you look at the back) goes to D1, ports 2-5 to A0-A3.
+3. Wire each sensor's plug the same way: GND to pin 1, VCC to pin 2, AOUT to pin 3. Label the plug ends.
+4. Push the photocell into the lid from inside so its head is level with the top, dab of hot glue behind it. A drop of clear epoxy or a piece of clear tape over the top keeps watering splashes out.
+5. Screw the perfboard down, plug in USB, check the Serial Monitor line before closing the lid.
+
+Put the box where the plant gets its light, with the lid facing up and not shaded by leaves, so the sun count matches what the plant sees. The vents in the sides are under the lid's edge, so splashes from above don't get in, but keep the box out of the drip tray.
 
 ## 5. Connect the phones
 
@@ -87,7 +138,10 @@ The API key is fine to have in a public repo, that's normal for Firebase web app
 - **Holidays:** Rosh Hashanah, Yom Kippur, Sukkot, Hanukkah, Tu BiShvat, Purim, Passover and Shavuot each unlock their own decor from the evening they start, worked out from the Hebrew calendar every year. She gets a short hello that day with a nudge to decorate at home too, and a red dot on the chair button. Locked items show when they unlock. The menorah lights one more candle each night of Hanukkah. Christmas decor unlocks in December. In writer mode you can tap a locked item to give it to her early.
 - **Certificates:** Menu > **Certificates**, take or pick a photo of a certificate or diploma and type a caption, like "Math excellence". Add as many as she has. Then decorate, + Add, Certificates, pick a frame (8 styles, wide and tall) and then which certificate goes in it. Its caption shows on a little brass plate under the frame. To swap the certificate later, select the frame while decorating and press **Photo**. Tapping the framed certificate on the wall opens the photo big, and tapping an empty frame asks which certificate to put in. The photo is shrunk and kept in your Firebase database with this plant (only phones with the plant code can see it). It's never put on GitHub, so don't upload certificate photos there.
 - **Pet mood:** thirsty below the plant's range, soggy above it, happy in between, waves when the motion sensor sees someone, blushes when a note is opened. Tap the pet to say hi.
-- **Water drop button (or tap the meter):** moisture now, 7-day chart, **Water now**, Stop, last result, "I watered it by hand", and care jobs (food, turning, repotting) with Done buttons.
+- **Water drop button (or tap the meter):** moisture now, 7-day chart, **Water now** (when a pump is fitted), Stop, last result, "I watered it by hand", and care jobs (food, turning, repotting) with Done buttons. Below that: **Other plants** (ports 2-5, each with its moisture, tap one for its own 7-day chart) and **Sunlight** (minutes of direct sun and daylight today, a 7-day chart, and whether that suits the chosen plant).
+- **Menu > Sensor ports:** pick which plant is on each port (port 1 too) and name ports 2-5, so each one's "thirsty" range, alerts and care tips fit. Tick **Sits right by the case** for a plant close enough to the box that its sun reading counts; sun tips are off for the others. Phone alerts go out for these plants too.
+- **Care tips:** under each plant's chart, worked out from the last few days. Sun: too much direct sun 3 days running (over twice what the plant likes is a warning), not enough sun or daylight. Water: soil wet for 2 days, thirsty for a day, or drying out fast after a watering. A sun warning for the pet's own plant also shows in the pet's bubble.
+- **Care guides:** Menu > Care guides, or the button at the bottom of a plant's page: watering, light and sun hours, repotting, plant food, air and temperature, whether it is safe for pets, what common signs mean, care after repotting, and where to put the sensor. Monstera deliciosa is in the list.
 - **Envelope:** a love note. One new note waits at a time (red dot on the envelope, envelope bubble over the pet). Notes with a date (e.g. Dec 25) wait for that day.
 - **Menu:** choose the plant (30 common houseplants with care data), watering and care settings, names, phone alerts, plant code, help.
 
@@ -138,4 +192,5 @@ The board checks for "Water now" every 3 s and sends readings every minute, roug
 ## What was tested, and what wasn't
 
 - Tested on a computer: the app's logic (scenes, moods, care dates, note picking), the database client against a stand-in Firebase, the whole app flow in a stand-in browser (pairing link, note opens and is marked read, Water now with live progress and the result, plant change, writer adds a note, decorating: move, add, resize items and the pet, flip, remove, locked holiday items, adding certificate photos, hanging one, swapping it for another, refilling an emptied frame and tapping it open, writer gives an item early), the holiday dates for 2026 to 2028 against published calendars, Hanukkah candle counts, the sheet cutter on made-up magenta sheets, the pet art lined up by the pot in every frame (checked by eye), finding the paper inside certificate frames, the watering logic in `pump_logic.h` (target stop, max-time stop, limits, Stop, rest time, stale requests, timer roll-over), and the sketch compiles cleanly against the real ArduinoJson with stand-in Arduino headers.
-- **Not** tested: a real phone, a real Firebase project, real ESP32 hardware or the pump. Expect a little tuning: `DRY_RAW` / `WET_RAW`, sip and soak times for your pump and pot, and the PIR's sensitivity knob.
+- 1.3 (sensor ports and sun time), tested on a computer: the port and sun-timer logic in `sensor_logic.h` (plug detection, mV to %, dry alerts, day change in her time zone, restarts, timer roll-over), the pump tests again, the app's port list, sun summary and 7-day sun chart, the care sheet with other plants and sunlight, naming a port in Menu > Sensor ports and saving it for the board, and the rules file is valid JSON. The 1.3 sketch was syntax-checked with stand-in headers for Arduino, ArduinoJson and the ADS1115 library, not compiled with the real ESP32 tools. The case was checked in OpenSCAD with stand-in parts (board, jacks, cable), not printed.
+- **Not** tested: a real phone, a real Firebase project, real ESP32 hardware, the ADS1115, GX12 jacks, the photocell in real sun, the pump, or a printed case. Expect a little tuning: `DRY_MV` / `WET_MV` per port, `SUN_PCT` / `DAYLIGHT_PCT`, the case's hole sizes for your parts, sip and soak times for your pump and pot.

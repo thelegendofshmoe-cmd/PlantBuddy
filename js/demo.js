@@ -1,18 +1,28 @@
 // Demo mode: a pretend plant board inside the browser, so the app can be tried with no hardware or Firebase.
 // It follows the same rules as the ESP32 sketch, just faster (short bursts and soaks).
-import { DAY } from './logic.js';
+import { DAY, dayStr } from './logic.js';
 
 export function seedDemo(id, now = Date.now()) {
   const hist = {};
   for (let i = 0; i < 7 * 48; i++) {
     const t = now - i * 1800000, cyc = (i % 96) / 96;
-    hist['s' + Math.floor(t / 1800000) % 336] = { t, m: Math.round(35 + 32 * cyc + Math.sin(i / 3) * 2) };
+    hist['s' + Math.floor(t / 1800000) % 336] = { t, m: Math.round(35 + 32 * cyc + Math.sin(i / 3) * 2), m2: Math.round(30 + 40 * ((i + 40) % 96) / 96) };
+  }
+  // a week of sun-timer days (direct sun and daylight minutes)
+  const sun = {};
+  for (let i = 1; i <= 7; i++) {
+    const d = new Date(now - i * DAY), k = Math.floor((now - i * DAY) / DAY) % 14;
+    sun['s' + k] = { d: dayStr(d), sun: [95, 140, 20, 180, 60, 120, 0][i - 1], lit: [420, 510, 260, 560, 390, 470, 200][i - 1] };
   }
   return {
     devices: {
       [id]: {
-        settings: { petName: 'Sprout', herName: '', fromName: 'Joe', plant: 'pothos', noteEvery: 1 },
-        live: { m: 48, raw: 2200, ts: now, motion: 0, hasLight: true, light: 60, fw: 'demo', pump: 'ready' },
+        settings: { petName: 'Sprout', herName: '', fromName: 'Joe', plant: 'pothos', noteEvery: 1,
+          ports: { p2: { name: 'Basil', plant: 'basil', min: 45, max: 85 } } },
+        live: { m: 48, raw: 1800, ts: now, motion: 0, hasLight: true, light: 60, fw: 'demo', pump: 'ready', nPorts: 3, adc: true,
+          ports: { p1: { on: true, m: 48, mv: 1800 }, p2: { on: true, m: 52, mv: 1750 }, p3: { on: false, mv: 3 } },
+          sunDay: dayStr(new Date(now)), sunMin: 75, litMin: 310 },
+        sun,
         care: { start: now - 40 * DAY, fed: now - 33 * DAY, rotated: now - 3 * DAY, potted: now - 200 * DAY },
         history: hist,
         certs: { c1: { title: 'Math excellence', thumb: 'art/items/sample_certificate.jpg', full: 'art/items/sample_certificate.jpg', w: 800, h: 600, added: now } },
@@ -30,10 +40,16 @@ export function runDemoDevice(db, id) {
   const P = `devices/${id}`;
   let m = 48, lastN = 0, lastEnd = 0, busy = false, settings = {};
   db.listen(`${P}/settings`, s => { settings = s || {}; });
-  const live = extra => db.update(`${P}/live`, { m: Math.round(m), raw: Math.round(3000 - m * 17), ts: Date.now(), ...extra });
+  let m2 = 52, sunMin = 75, litMin = 310;
+  const mv = x => Math.round(2450 - x * 13.5);
+  const live = extra => db.update(`${P}/live`, { m: Math.round(m), raw: mv(m), ts: Date.now(),
+    ports: { p1: { on: true, m: Math.round(m), mv: mv(m) }, p2: { on: true, m: Math.round(m2), mv: mv(m2) }, p3: { on: false, mv: 3 } }, ...extra });
   setInterval(() => {
     if (!busy) m = Math.max(0, m - 0.25);
-    live({ light: 40 + Math.round(Math.random() * 30) });
+    m2 = Math.max(0, m2 - 0.1);
+    const light = 40 + Math.round(Math.random() * 50);
+    if (light >= 35) litMin += 1; if (light >= 80) sunMin += 1;
+    live({ light, sunDay: dayStr(new Date()), sunMin, litMin });
   }, 4000);
   setInterval(() => { if (Math.random() < 0.3) db.update(`${P}/live`, { motion: Date.now() }); }, 15000);
   db.listen(`${P}/water/req`, async req => {
