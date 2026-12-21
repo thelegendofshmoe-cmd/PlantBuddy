@@ -10,20 +10,21 @@
 
 // ---- Pins (XIAO ESP32C3 labels). Always use the D-names. ----
 #define MOISTURE_PIN  D1      // port 1 (the pet's plant, and the one the pump waters)
-#define PORT2_PIN     D0      // port 2 when there is no ADS1115 (see HAS_ADS1115)
+#define PORT1_PWR     D4      // port 1 sensor's VCC (2 ports, no ADS1115): the board switches it
+#define PORT2_PWR     D5      // port 2 sensor's VCC (2 ports, no ADS1115). Both sensors' AOUT go to D1.
 #define LIGHT_PIN     D2      // photocell
 #define PUMP_PIN      D3      // to the MOSFET gate (or transistor base through 1k)
 #define PIR_PIN       D10     // only used if HAS_PIR is 1
 #define WIFI_BTN_PIN  D7      // the Wi-Fi button on the case (to GND). Hold 5 s for the Wi-Fi setup page.
 #define BOOT_BTN      9       // the BOOT button on the board does the same
-// The ADS1115 (optional) uses I2C: SDA = D4, SCL = D5.
-// D0 is one of the chip's start-up pins. It does not pick how the board starts, so a sensor on it is fine,
-// but if an upload ever fails with a sensor in port 2, unplug port 2 while uploading.
+// With 2 ports and no ADS1115, both sensors share D1: the board powers one sensor at a time from D4 or D5
+// and reads it. D0, D8 and D9 are the chip's start-up pins, so nothing is connected to them.
+// The ADS1115 (optional, for 3-5 ports) uses I2C on D4/D5 instead, and its sensors run from 3V3.
 
 // ---- What is fitted ----
 #define PORTS_FITTED      2   // moisture sockets on the case: 1 or 2 with no extra parts, up to 5 with an ADS1115
-#define HAS_ADS1115       0   // 0: port 1 on D1, port 2 on D0, nothing to buy.
-                              // 1: port 1 on D1, ports 2-5 on an ADS1115 (D0 then stays free)
+#define HAS_ADS1115       0   // 0: 1 or 2 ports on D1 (2 ports take turns, powered from D4 / D5), nothing to buy.
+                              // 1: port 1 on D1, ports 2-5 on an ADS1115, all sensors on 3V3
 #define HAS_LIGHT_SENSOR  1   // photocell from 3V3 to D2, with a resistor from D2 to GND (1k is best for sun)
 #define HAS_PUMP          0   // 1 once the pump is wired (it waters the plant on port 1)
 #define HAS_PIR           0   // 1 if a motion sensor is on D10

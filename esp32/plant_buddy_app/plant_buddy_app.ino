@@ -2,8 +2,8 @@
   Plant Buddy board sketch (Seeed XIAO ESP32C3)
   - Wi-Fi setup page: on first start (or BOOT held 5 s) join the "PlantBuddy-Setup" Wi-Fi from a phone and pick the home Wi-Fi.
   - Sends soil moisture from plug-in sensors, light and (optional) motion to Firebase,
-    so the phone app works from anywhere. Port 1 is on D1 and port 2 on D0 with no extra parts,
-    or ports 2-5 on an ADS1115 (I2C, D4/D5) with HAS_ADS1115 1.
+    so the phone app works from anywhere. With no extra parts, 2 sensors share D1 and take turns
+    (each powered from its own pin, D4 / D5). With HAS_ADS1115 1, ports 2-5 are on an ADS1115 (I2C, D4/D5).
   - Counts how long the plant gets direct sun and daylight each day (photocell on D2).
   - Waters port 1's plant on request from the app (if a pump is fitted): short sips with soak pauses,
     stops at the target moisture or the max time.
@@ -26,10 +26,14 @@
 #ifndef HAS_ADS1115
 #define HAS_ADS1115 (PORTS_FITTED > 2)   // config.h from before the 2-port option
 #endif
-#ifndef PORT2_PIN
-#define PORT2_PIN D0
-#endif
 #define USE_ADS (HAS_ADS1115 && PORTS_FITTED > 1)
+#define SHARED_D1 (!HAS_ADS1115 && PORTS_FITTED == 2)   // 2 sensors on D1, powered one at a time
+#if SHARED_D1 && !defined(PORT1_PWR)
+#define PORT1_PWR D4
+#endif
+#if SHARED_D1 && !defined(PORT2_PWR)
+#define PORT2_PWR D5
+#endif
 #if USE_ADS
 #include <Wire.h>
 #include <Adafruit_ADS1X15.h>   // only needed with an ADS1115
@@ -101,16 +105,44 @@ void readMain() {
   rawMoist = mv; moist = ports[0].pct;
 }
 
-// mV on port 2-5 (i = 1-4): the ADS1115 channel, or D0 for port 2 without one.
+#if SHARED_D1
+// Two sensors share D1. Each sensor's output holds its level on a small capacitor, so after switching
+// power from one sensor to the other the reading needs a moment to settle: read every 50 ms until two
+// readings in a row agree within 15 mV (at least 400 ms, at most 4 s).
+int settleD1() {
+  uint32_t t0 = millis(); int last = -1000, mv = 0;
+  delay(400);
+  while (true) {
+    long sum = 0;
+    for (int k = 0; k < 8; k++) { sum += analogReadMilliVolts(MOISTURE_PIN); delayMicroseconds(300); }
+    mv = sum / 8;
+    if (abs(mv - last) <= 15 || millis() - t0 > 4000) break;
+    last = mv; delay(50);
+  }
+  long sum = 0;
+  for (int k = 0; k < 16; k++) { sum += analogReadMilliVolts(MOISTURE_PIN); delayMicroseconds(300); }
+  return sum / 16;
+}
+void powerPort(int i) {   // 0 = port 1 on (the normal state), 1 = port 2 on
+  digitalWrite(PORT1_PWR, i == 0 ? HIGH : LOW);
+  digitalWrite(PORT2_PWR, i == 1 ? HIGH : LOW);
+}
+#endif
+
+// mV on port 2-5 (i = 1-4): the ADS1115 channel, or port 2's turn on D1 without one.
 int readPortMv(int i) {
 #if USE_ADS
   long sum = 0;
   for (int k = 0; k < 4; k++) sum += ads.readADC_SingleEnded(i - 1);
   return (int)(ads.computeVolts((int16_t)(sum / 4)) * 1000.0f);
+#elif SHARED_D1
+  powerPort(1);
+  int mv = settleD1();
+  powerPort(0);
+  settleD1();   // let port 1 come back before anything reads it
+  return mv;
 #else
-  long sum = 0;
-  for (int k = 0; k < 16; k++) { sum += analogReadMilliVolts(PORT2_PIN); delayMicroseconds(300); }
-  return sum / 16;
+  (void)i; return 0;
 #endif
 }
 
@@ -127,6 +159,9 @@ void readSensors() {
   readMain();
   for (int i = 1; i < PORTS_FITTED; i++) {
     if (!adsOk) { ports[i].on = false; continue; }
+#if SHARED_D1
+    if (waterer.busy()) continue;   // port 1 stays powered while watering
+#endif
     if (ports[i].update(readPortMv(i), DRY_MV[i], WET_MV[i]))
       Serial.printf("[port %d] sensor %s\n", i + 1, ports[i].on ? "plugged in" : "unplugged");
   }
@@ -447,6 +482,9 @@ String makeId() {
 
 void setup() {
   pinMode(PUMP_PIN, OUTPUT); setPump(false);   // first thing: pump off
+#if SHARED_D1
+  pinMode(PORT1_PWR, OUTPUT); pinMode(PORT2_PWR, OUTPUT); powerPort(0);   // port 1 on, port 2 off
+#endif
   Serial.begin(115200);
   pinMode(BOOT_BTN, INPUT_PULLUP);
 #if HAS_PIR
@@ -458,7 +496,10 @@ void setup() {
   analogReadResolution(12);
   delay(500);
 #if !USE_ADS
-  adsOk = true;   // port 2 (if fitted) is on D0, nothing to find
+  adsOk = true;   // no ADS1115 to find
+#if SHARED_D1
+  delay(300);     // port 1's sensor just got power
+#endif
 #else
   Wire.begin();   // SDA D4, SCL D5
   adsOk = ads.begin(ADS1115_ADDR);

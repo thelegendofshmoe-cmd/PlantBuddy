@@ -1,8 +1,8 @@
 # Plant Buddy quick start: 2 plants, parts you already have
 
-This gets 2 plants and the sun timer running with nothing to buy: DuPont sockets on the case, port 1 on D1, port 2 on D0. An ADS1115 can add up to 5 plants later (`wiring_ads1115.png`).
+This gets 2 plants and the sun timer running with nothing to buy: DuPont sockets on the case, both sensors sharing D1 and taking turns, each powered from its own pin (D4 and D5). Nothing goes on D0, so the board always starts normally. An ADS1115 can add up to 5 plants later (`wiring_ads1115.png`).
 
-**You need:** the XIAO ESP32C3, a capacitive soil sensor v1.2 per plant, the light sensor from the night light, a 10k resistor (the one you used before), DuPont jumper wires and housings, and a USB-C cable. A 1k and a 1M resistor per port help but are optional. No new Arduino libraries: WiFiManager and ArduinoJson are enough.
+**You need:** the XIAO ESP32C3, a capacitive soil sensor v1.2 per plant, the light sensor from the night light, a 10k resistor (the one you used before), two 1k resistors, DuPont jumper wires and housings, and a USB-C cable. A 1M resistor helps but is optional. No new Arduino libraries: WiFiManager and ArduinoJson are enough.
 
 ## 1. Wire it
 
@@ -11,16 +11,18 @@ This gets 2 plants and the sun timer running with nothing to buy: DuPont sockets
 | Pin | Case side (XIAO) | Sensor side |
 |---|---|---|
 | 1 (dot on the case) | GND | sensor GND |
-| 2 | 3V3 (not 5V) | sensor VCC |
-| 3 | port 1: D1, port 2: D0 (each through a 1k if you have one) | sensor AOUT |
+| 2 | port 1: D4, port 2: D5 (the board switches the sensor on) | sensor VCC |
+| 3 | D1 for both ports, each through its own 1k | sensor AOUT |
 
-Paint a dot on the GND side of every plug to match the dot on the case. Plugged in backwards, 3.3V and GND swap, which can damage the sensor.
+Paint a dot on the GND side of every plug to match the dot on the case. Plugged in backwards, GND and signal swap (power stays on the middle pin), so the sensor reads nonsense until you flip it. That shouldn't harm it, but line the dots up anyway.
 
-If you have two 1M resistors, put one from D1 to GND and one from D0 to GND. They make an empty socket read 0, so the app can say "nothing plugged in". Without them the ports work fine as long as the sensors stay plugged in.
+The two 1k resistors matter here: they keep the two sensors from fighting over D1. One 1M from D1 to GND makes an empty socket read 0, so the app can say "nothing plugged in". Without the 1M the ports still work while the sensors stay plugged in.
+
+Every minute the board switches power from port 1 to port 2 for a few seconds, reads D1, then switches back and lets port 1 settle. Port 1 stays powered while the pump waters.
 
 **Light sensor.** Wire it the way you checked it with the meter: the leg that read on the red probe goes to 3V3, the other leg to D2, and the 10k from D2 to GND. If the light reading sits at 95-100% in bright shade as well as in sun, swap the 10k for a 2.2k or 1k so sun and shade read differently.
 
-Leave D8 and D9 unconnected. D0 is a start-up pin too, but it doesn't pick how the board starts, so a sensor on it is fine. If an upload ever fails with a sensor in port 2, unplug it while uploading.
+Leave D0, D8 and D9 unconnected: they are the chip's start-up pins. D3 stays free for a pump later.
 
 ## 2. Set config.h
 
@@ -44,6 +46,8 @@ Open the Serial Monitor at 115200. Once a minute it prints a line like:
 ```
 port 1: 42% (1830 mV) | port 2: 55% (1640 mV) | light 12% | sun today 0 min, daylight 95 min
 ```
+
+**Start-up test:** put both sensors in a glass of water and unplug and replug the USB 5 to 10 times. The board should start every time, since nothing is connected to its start-up pins.
 
 ## 4. Calibrate
 
