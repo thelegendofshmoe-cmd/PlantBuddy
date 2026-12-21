@@ -1,6 +1,8 @@
 // Plant Buddy sensor box
-// XIAO ESP32C3 + ADS1115 on a 70x50 mm perfboard, 5 moisture sensor jacks
-// (GX12 3-pin aviation sockets), photocell in the lid, USB-C on the left side.
+// XIAO ESP32C3 on a 70x50 mm perfboard, plug-in moisture sensor sockets on the back,
+// photocell in the lid, USB-C on the left side.
+// Ready-made STLs: 2 glued-in DuPont sockets (ports = 2, jack_type = "dupont", nothing to buy),
+// 5 GX12 aviation jacks with an ADS1115 (the defaults below), or 1 PC fan socket (ports = 1, jack_type = "fan3").
 //
 // Every size is a parameter below. Measure your own parts before printing:
 // jack thread, perfboard holes, and the height of the XIAO's USB-C port.
@@ -26,8 +28,12 @@ fit       = 0.25;  // gap between lid lip and walls
 
 /* [Sensor jacks on the back wall] */
 ports      = 5;    // 1 to 5
-jack_type  = "gx12"; // "gx12" aviation jacks, or "fan3" for reused 3-pin PC fan extension sockets
+jack_type  = "gx12"; // "gx12" aviation jacks, "dupont" for glued-in 1x3 DuPont female housings,
+                     // or "fan3" for reused 3-pin PC fan extension sockets
 fan_w = 8.2;  fan_h = 5.4;  // fan socket hole: glue the socket in from inside
+dupont_w = 8.0; dupont_h = 2.9;  // 1x3 DuPont housing is about 7.6 x 2.5 mm; 10.6 x 2.9 for a 1x4
+dupont_collar = 6;  // depth of the glue collar inside the wall
+mark_gnd = true;    // engraved dot beside the GND end of each socket (pin 1, on the left seen from the back)
 jack_hole  = 12.3; // GX12 thread is 12 mm
 jack_pitch = 17.5; // centre to centre; the nuts are about 15 mm across
 jack_z     = 28;   // centre height above the inside of the floor
@@ -106,6 +112,7 @@ module teardrop(d, len) {
 }
 module jack_shape(len) {
   if (jack_type == "fan3") cube([fan_w, len, fan_h], center=true);
+  else if (jack_type == "dupont") cube([dupont_w, len, dupont_h], center=true);
   else intersection() {
     teardrop(jack_hole, len);
     if (jack_flat) translate([0, 0, jack_hole/2 - jack_flat_d + 10])
@@ -124,6 +131,14 @@ module base() {
       difference() {
         translate([-wall, -wall, 0]) rbox(ow, od, oh, corner_r);
         translate([0, 0, floor_t]) cube([inner_w, inner_d, inner_h + 1]);
+      }
+      // glue collars behind DuPont sockets, so the housing has something to sit against
+      // (sloped underneath, so it prints without support)
+      if (jack_type == "dupont") for (i = [0 : ports-1]) hull() {
+        translate([jack_x(i) - dupont_w/2 - 1.6, inner_d - dupont_collar, floor_t + jack_z - dupont_h/2 - 1.6])
+          cube([dupont_w + 3.2, dupont_collar + eps, dupont_h + 3.2]);
+        translate([jack_x(i) - dupont_w/2 - 1.6, inner_d - eps, floor_t + jack_z - dupont_h/2 - 1.6 - dupont_collar])
+          cube([dupont_w + 3.2, eps, 1]);
       }
       // perfboard standoffs
       for (x = [0, pcb_hole_dx], y = [0, pcb_hole_dy])
@@ -146,7 +161,11 @@ module base() {
     for (p = boss_pos) translate([p[0], p[1], oh - 10]) cylinder(d=screw_pilot, h=11);
     // sensor jacks + engraved numbers below them
     for (i = [0 : ports-1]) {
-      translate([jack_x(i), inner_d + wall/2, floor_t + jack_z]) jack_shape(wall + 2);
+      translate([jack_x(i), inner_d + wall/2 - (jack_type == "dupont" ? dupont_collar/2 : 0), floor_t + jack_z])
+        jack_shape(wall + 2 + (jack_type == "dupont" ? dupont_collar : 0));
+      // GND mark: seen from the back, pin 1 (GND) is the left end of the socket
+      if (mark_gnd && jack_type != "gx12") translate([jack_x(i) + (jack_type == "dupont" ? dupont_w : fan_w)/2 + 2.2, inner_d + wall - 0.6, floor_t + jack_z])
+        rotate([-90, 0, 0]) cylinder(d=1.8, h=1);
       translate([jack_x(i), inner_d + wall - 0.6, floor_t + jack_z - 13])
         rotate([90, 0, 180]) linear_extrude(1)
           text(str(i+1), size=5, font="Liberation Sans:style=Bold", halign="center", valign="center");
@@ -226,17 +245,18 @@ module ghosts() {
   color("royalblue") translate([px, usb_y - 8.75, pz + 1.6 + 8.5]) cube([21, 17.5, 1]);
   color("silver") translate([px - 1, usb_y - 4.5, floor_t + usb_z - 1.6]) cube([7.5, 9, 3.2]);
   // ADS1115 module on headers (only needed for ports 2-5)
-  if (ports > 1) color("purple", 0.9) translate([px + 34, py + 4, pz + 1.6 + 8.5]) cube([28, 17, 1.6]);
-  if (ports > 1) color("black", 0.8) translate([px + 34, py + 4, pz + 1.6]) cube([2.5, 17, 8.5]);
+  if (ports > 2 || (ports > 1 && jack_type == "gx12")) color("purple", 0.9) translate([px + 34, py + 4, pz + 1.6 + 8.5]) cube([28, 17, 1.6]);
+  if (ports > 2 || (ports > 1 && jack_type == "gx12")) color("black", 0.8) translate([px + 34, py + 4, pz + 1.6]) cube([2.5, 17, 8.5]);
   // jacks: thread through the wall, nut and body inside
+  if (jack_type == "dupont") for (i = [0 : ports-1]) color("black") translate([jack_x(i), inner_d - 14/2 + wall, floor_t + jack_z]) cube([7.6, 14, 2.5], center=true);
   if (jack_type == "fan3") for (i = [0 : ports-1]) color("black") translate([jack_x(i), inner_d + wall/2 + 1, floor_t + jack_z]) cube([fan_w - 0.4, wall + 6, fan_h - 0.4], center=true);
-  if (jack_type != "fan3") for (i = [0 : ports-1]) translate([jack_x(i), inner_d, floor_t + jack_z]) rotate([-90, 0, 0]) {
+  if (jack_type == "gx12") for (i = [0 : ports-1]) translate([jack_x(i), inner_d, floor_t + jack_z]) rotate([-90, 0, 0]) {
     color("silver") translate([0, 0, -18]) cylinder(d=11.5, h=18 + wall + 6);
     color("gray") translate([0, 0, -3]) cylinder(d=15, h=3, $fn=6);
     color("dimgray") translate([0, 0, wall]) cylinder(d=15, h=1.5);
   }
   // a sensor plug in port 1
-  if (jack_type != "fan3") color("black", 0.9) translate([jack_x(0), inner_d + wall + 1.5, floor_t + jack_z]) rotate([-90,0,0]) cylinder(d=15.5, h=26);
+  if (jack_type == "gx12") color("black", 0.9) translate([jack_x(0), inner_d + wall + 1.5, floor_t + jack_z]) rotate([-90,0,0]) cylinder(d=15.5, h=26);
   // photocell
   color("orangered") translate([ldr_x, ldr_y, oh - 3]) cylinder(d=5, h=3 + lid_t - 0.1);
   // USB-C cable end

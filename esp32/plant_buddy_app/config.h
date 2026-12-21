@@ -10,15 +10,20 @@
 
 // ---- Pins (XIAO ESP32C3 labels). Always use the D-names. ----
 #define MOISTURE_PIN  D1      // port 1 (the pet's plant, and the one the pump waters)
+#define PORT2_PIN     D0      // port 2 when there is no ADS1115 (see HAS_ADS1115)
 #define LIGHT_PIN     D2      // photocell
 #define PUMP_PIN      D3      // to the MOSFET gate (or transistor base through 1k)
 #define PIR_PIN       D10     // only used if HAS_PIR is 1
 #define WIFI_BTN_PIN  D7      // the Wi-Fi button on the case (to GND). Hold 5 s for the Wi-Fi setup page.
 #define BOOT_BTN      9       // the BOOT button on the board does the same
-// The ADS1115 uses I2C: SDA = D4, SCL = D5. Leave D0 free: it is a start-up pin on this board.
+// The ADS1115 (optional) uses I2C: SDA = D4, SCL = D5.
+// D0 is one of the chip's start-up pins. It does not pick how the board starts, so a sensor on it is fine,
+// but if an upload ever fails with a sensor in port 2, unplug port 2 while uploading.
 
 // ---- What is fitted ----
-#define PORTS_FITTED      5   // moisture sockets on the case: 1 = just port 1 (no ADS1115 needed), up to 5
+#define PORTS_FITTED      2   // moisture sockets on the case: 1 or 2 with no extra parts, up to 5 with an ADS1115
+#define HAS_ADS1115       0   // 0: port 1 on D1, port 2 on D0, nothing to buy.
+                              // 1: port 1 on D1, ports 2-5 on an ADS1115 (D0 then stays free)
 #define HAS_LIGHT_SENSOR  1   // photocell from 3V3 to D2, with a resistor from D2 to GND (1k is best for sun)
 #define HAS_PUMP          0   // 1 once the pump is wired (it waters the plant on port 1)
 #define HAS_PIR           0   // 1 if a motion sensor is on D10

@@ -1,15 +1,16 @@
 /*
   Plant Buddy board sketch (Seeed XIAO ESP32C3)
   - Wi-Fi setup page: on first start (or BOOT held 5 s) join the "PlantBuddy-Setup" Wi-Fi from a phone and pick the home Wi-Fi.
-  - Sends soil moisture from up to 5 plug-in sensors, light and (optional) motion to Firebase,
-    so the phone app works from anywhere. Port 1 is on D1, ports 2-5 on an ADS1115 (I2C, D4/D5).
+  - Sends soil moisture from plug-in sensors, light and (optional) motion to Firebase,
+    so the phone app works from anywhere. Port 1 is on D1 and port 2 on D0 with no extra parts,
+    or ports 2-5 on an ADS1115 (I2C, D4/D5) with HAS_ADS1115 1.
   - Counts how long the plant gets direct sun and daylight each day (photocell on D2).
   - Waters port 1's plant on request from the app (if a pump is fitted): short sips with soak pauses,
     stops at the target moisture or the max time.
   - Free phone alerts through ntfy.sh (topic is set in the app under Phone alerts).
 
   Libraries (Arduino Library Manager): "WiFiManager" by tzapu, "ArduinoJson" by Benoit Blanchon (v7),
-  "Adafruit ADS1X15" by Adafruit (say yes to installing Adafruit BusIO with it).
+  and only with an ADS1115: "Adafruit ADS1X15" by Adafruit (say yes to Adafruit BusIO with it).
   Board: XIAO_ESP32C3 (esp32 core 3.x). Tools > USB CDC On Boot: Enabled.
   Edit config.h first.
 */
@@ -22,9 +23,16 @@
 #include <Preferences.h>
 #include <time.h>
 #include "config.h"
-#if PORTS_FITTED > 1
+#ifndef HAS_ADS1115
+#define HAS_ADS1115 (PORTS_FITTED > 2)   // config.h from before the 2-port option
+#endif
+#ifndef PORT2_PIN
+#define PORT2_PIN D0
+#endif
+#define USE_ADS (HAS_ADS1115 && PORTS_FITTED > 1)
+#if USE_ADS
 #include <Wire.h>
-#include <Adafruit_ADS1X15.h>   // only needed for ports 2-5
+#include <Adafruit_ADS1X15.h>   // only needed with an ADS1115
 #endif
 #include "pump_logic.h"
 #include "sensor_logic.h"
@@ -32,6 +40,9 @@
 #define FW_VERSION "1.1.0"
 #if PORTS_FITTED < 1 || PORTS_FITTED > 5
 #error "PORTS_FITTED must be 1 to 5"
+#endif
+#if !HAS_ADS1115 && PORTS_FITTED > 2
+#error "More than 2 ports needs an ADS1115: set HAS_ADS1115 1, or PORTS_FITTED 2"
 #endif
 
 Preferences prefs;
@@ -55,7 +66,7 @@ int64_t careFed = 0, careRotated = 0, careStart = 0;
 
 // readings. Port 1 is also kept in rawMoist / moist, which the watering and the pet use.
 MoistPort ports[5];
-#if PORTS_FITTED > 1
+#if USE_ADS
 Adafruit_ADS1115 ads;
 #endif
 bool adsOk = false;
@@ -90,15 +101,18 @@ void readMain() {
   rawMoist = mv; moist = ports[0].pct;
 }
 
-#if PORTS_FITTED > 1
-int readAdsMv(uint8_t ch) {
+// mV on port 2-5 (i = 1-4): the ADS1115 channel, or D0 for port 2 without one.
+int readPortMv(int i) {
+#if USE_ADS
   long sum = 0;
-  for (int i = 0; i < 4; i++) sum += ads.readADC_SingleEnded(ch);
+  for (int k = 0; k < 4; k++) sum += ads.readADC_SingleEnded(i - 1);
   return (int)(ads.computeVolts((int16_t)(sum / 4)) * 1000.0f);
-}
 #else
-int readAdsMv(uint8_t) { return 0; }
+  long sum = 0;
+  for (int k = 0; k < 16; k++) { sum += analogReadMilliVolts(PORT2_PIN); delayMicroseconds(300); }
+  return sum / 16;
 #endif
+}
 
 void readLight() {
 #if HAS_LIGHT_SENSOR
@@ -113,7 +127,7 @@ void readSensors() {
   readMain();
   for (int i = 1; i < PORTS_FITTED; i++) {
     if (!adsOk) { ports[i].on = false; continue; }
-    if (ports[i].update(readAdsMv(i - 1), DRY_MV[i], WET_MV[i]))
+    if (ports[i].update(readPortMv(i), DRY_MV[i], WET_MV[i]))
       Serial.printf("[port %d] sensor %s\n", i + 1, ports[i].on ? "plugged in" : "unplugged");
   }
   readLight();
@@ -443,7 +457,9 @@ void setup() {
 #endif
   analogReadResolution(12);
   delay(500);
-#if PORTS_FITTED > 1
+#if !USE_ADS
+  adsOk = true;   // port 2 (if fitted) is on D0, nothing to find
+#else
   Wire.begin();   // SDA D4, SCL D5
   adsOk = ads.begin(ADS1115_ADDR);
   if (adsOk) ads.setGain(GAIN_ONE);   // 0 to 4.096 V, plenty for a 3.3 V sensor
