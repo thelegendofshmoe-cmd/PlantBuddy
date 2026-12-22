@@ -62,6 +62,12 @@ pump_port   = false; // 2-pin GX12 for a pump later
 pump_y      = 20;
 pump_z      = 22;
 
+/* [How the XIAO is held] */
+mount = "perfboard"; // "perfboard": 70x50 perfboard on 4 standoffs. "cradle": the XIAO sits on a small
+                     // raised pad against the left wall, with corner tabs; wires solder straight to its pads.
+xiao_x    = 0.8;     // cradle: board's left edge from the inside of the left wall (USB-C sticks out a little)
+xiao_lift = 3;       // cradle: pad height. usb_z = xiao_lift + 1 (board) + 1.6 (half the USB-C port)
+
 /* [Perfboard] */
 pcb_w  = 70;  pcb_d = 50;
 pcb_hole_dx = 66;  pcb_hole_dy = 46;
@@ -81,8 +87,16 @@ lip_t     = 1.6;
 
 /* [Vents] */
 vent_n = 6;       // slots on each side wall, hidden under the lid's skirt
+vent_dz = 7;      // vent centre below the top of the wall
+vent_h  = 4;
 skirt_gap = 1.6;  // air gap between wall and skirt
 skirt_h   = 11;
+
+/* [Labels] */
+num_dz = -13;     // port numbers: up (+) or down (-) from the socket centre
+label_size = 7;   // "Plant Buddy" on the lid
+label_x = -1;     // -1 = automatic position
+label_y = -1;
 
 /* [Feet] */
 feet = true;      // round pockets for stick-on rubber feet
@@ -140,8 +154,14 @@ module base() {
         translate([jack_x(i) - dupont_w/2 - 1.6, inner_d - eps, floor_t + jack_z - dupont_h/2 - 1.6 - dupont_collar])
           cube([dupont_w + 3.2, eps, 1]);
       }
+      // XIAO cradle: a pad with tabs at the corners (the left wall is the fourth side)
+      if (mount == "cradle") translate([xiao_x - 0.3, usb_y - 8.75 - 0.3, floor_t - eps]) {
+        cube([21.6, 18.1, xiao_lift + eps]);
+        for (y = [-1.2, 18.1]) translate([4, y, 0]) cube([4, 1.2, xiao_lift + 2.5]);          // front and back tabs
+        for (y = [-1.2, 18.1 - 4]) translate([21.6, y, 0]) cube([1.2, 5.2, xiao_lift + 2.5]); // right end
+      }
       // perfboard standoffs
-      for (x = [0, pcb_hole_dx], y = [0, pcb_hole_dy])
+      if (mount == "perfboard") for (x = [0, pcb_hole_dx], y = [0, pcb_hole_dy])
         translate([pcb_x + (pcb_w-pcb_hole_dx)/2 + x, pcb_y + (pcb_d-pcb_hole_dy)/2 + y, floor_t - eps])
           cylinder(d=standoff_d, h=standoff_h + eps);
       // lid screw bosses hanging from the top, with a 45 degree cone under them
@@ -154,7 +174,7 @@ module base() {
       }
     }
     // standoff screw holes
-    for (x = [0, pcb_hole_dx], y = [0, pcb_hole_dy])
+    if (mount == "perfboard") for (x = [0, pcb_hole_dx], y = [0, pcb_hole_dy])
       translate([pcb_x + (pcb_w-pcb_hole_dx)/2 + x, pcb_y + (pcb_d-pcb_hole_dy)/2 + y, floor_t + 0.8])
         cylinder(d=screw_pilot, h=standoff_h + 1);
     // lid screw pilot holes
@@ -166,7 +186,7 @@ module base() {
       // GND mark: seen from the back, pin 1 (GND) is the left end of the socket
       if (mark_gnd && jack_type != "gx12") translate([jack_x(i) + (jack_type == "dupont" ? dupont_w : fan_w)/2 + 2.2, inner_d + wall - 0.6, floor_t + jack_z])
         rotate([-90, 0, 0]) cylinder(d=1.8, h=1);
-      translate([jack_x(i), inner_d + wall - 0.6, floor_t + jack_z - 13])
+      translate([jack_x(i), inner_d + wall - 0.6, floor_t + jack_z + num_dz])
         rotate([90, 0, 180]) linear_extrude(1)
           text(str(i+1), size=5, font="Liberation Sans:style=Bold", halign="center", valign="center");
     }
@@ -178,8 +198,8 @@ module base() {
     if (pump_port)   translate([inner_w + wall/2, pump_y, floor_t + pump_z]) rotate([0,0,90]) jack_shape(wall + 2);
     // vent slots near the top of both side walls (the lid skirt covers them)
     for (side = [-wall/2, inner_w + wall/2], k = [0 : vent_n-1])
-      translate([side, 14 + k * (inner_d - 28) / max(1, vent_n-1), oh - 7])
-        cube([wall + 2, 3, 4], center=true);
+      translate([side, 14 + k * (inner_d - 28) / max(1, vent_n-1), oh - vent_dz])
+        cube([wall + 2, 3, vent_h], center=true);
     // pockets for rubber feet
     if (feet) for (x = [6, inner_w-6], y = [6, inner_d-6]) translate([x, y, -eps]) cylinder(d=foot_d, h=0.8);
   }
@@ -218,8 +238,8 @@ module lid() {
       translate([0, 0, 1 + lid_t - (lid_head - lid_screw)/2]) cylinder(d1=lid_screw, d2=lid_head, h=(lid_head - lid_screw)/2 + eps);
     }
     // name on the lid
-    translate([inner_w/2 + 18, inner_d/2 + 6, oh + lid_t - 0.6]) linear_extrude(1)
-      text("Plant Buddy", size=7, font="Liberation Sans:style=Bold", halign="center", valign="center");
+    translate([label_x < 0 ? inner_w/2 + 18 : label_x, label_y < 0 ? inner_d/2 + 6 : label_y, oh + lid_t - 0.6]) linear_extrude(1)
+      text("Plant Buddy", size=label_size, font="Liberation Sans:style=Bold", halign="center", valign="center");
   }
 }
 
@@ -239,11 +259,17 @@ module fit_test() {
 // ---------------------------------------------------------------- ghost parts (preview only)
 module ghosts() {
   px = pcb_x; py = pcb_y; pz = floor_t + standoff_h;
+  if (mount == "cradle") {
+    color("royalblue") translate([xiao_x, usb_y - 8.75, floor_t + xiao_lift]) cube([21, 17.5, 1]);
+    color("silver") translate([xiao_x - 0.5, usb_y - 4.5, floor_t + usb_z - 1.6]) cube([7.5, 9, 3.2]);
+  }
+  if (mount == "perfboard") {
   color("darkgreen", 0.8) translate([px, py, pz]) cube([pcb_w, pcb_d, 1.6]);
   // XIAO in female headers, USB-C at the left edge
   color("black", 0.8) for (dy = [-7.6, 7.6]) translate([px + 1, usb_y + dy - 1.25, pz + 1.6]) cube([18, 2.5, 8.5]);
   color("royalblue") translate([px, usb_y - 8.75, pz + 1.6 + 8.5]) cube([21, 17.5, 1]);
   color("silver") translate([px - 1, usb_y - 4.5, floor_t + usb_z - 1.6]) cube([7.5, 9, 3.2]);
+  }
   // ADS1115 module on headers (only needed for ports 2-5)
   if (ports > 2 || (ports > 1 && jack_type == "gx12")) color("purple", 0.9) translate([px + 34, py + 4, pz + 1.6 + 8.5]) cube([28, 17, 1.6]);
   if (ports > 2 || (ports > 1 && jack_type == "gx12")) color("black", 0.8) translate([px + 34, py + 4, pz + 1.6]) cube([2.5, 17, 8.5]);

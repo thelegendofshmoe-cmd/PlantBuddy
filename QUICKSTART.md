@@ -63,12 +63,12 @@ Same as before (SETUP.md, steps 7-8): join **PlantBuddy-Setup**, pick the home W
 In the `case` folder:
 
 1. Print `plant_buddy_fit_test_dupont.stl` first (about 10 minutes). Check that a DuPont housing, your USB-C cable end, the light sensor and a screw fit their holes.
-2. Then `plant_buddy_base_2port_dupont.stl` (open side up) and `plant_buddy_lid.stl` (as exported). No supports.
+2. Then the mini box, about 55 x 49 x 27 mm: `plant_buddy_mini_base.stl` (open side up) and `plant_buddy_mini_lid.stl` (as exported). No supports. The XIAO lies on a small raised pad against the left wall, with its USB-C port in the hole; tabs hold it in place and a dab of hot glue keeps it there. No perfboard needed: solder the wires straight to its pads and put the 1k and 10k resistors in the wires under heatshrink. Cut the DuPont jumper wires short so they fit. (The bigger `plant_buddy_base_2port_dupont.stl` with `plant_buddy_lid.stl` is still there if you want room for a perfboard.)
 3. Push each DuPont housing into its slot from inside until its face is level with the outside, and glue it to the collar behind it. The dot beside each slot is the GND end.
 4. Zip-tie each sensor cable near its plug so a tug can't pull it out.
 5. Push the light sensor into the lid hole from inside, a dab of hot glue behind it. The hole is 5.3 mm for a 5 mm dome; if your sensor's dome is smaller, change `ldr_d` in `plant_buddy_case.scad` before printing the lid.
 
-The USB-C hole height assumes the XIAO sits in female headers on a 70 x 50 mm perfboard on the standoffs. If you mount it another way, measure from the inside floor to the middle of the USB-C port and set `usb_z` in `plant_buddy_case.scad` before printing the base (OpenSCAD: set `part`, `ports = 2`, `jack_type = "dupont"`, F6, then File > Export > STL).
+The mini box's sizes are in `plant_buddy_case_mini.scad` (open it in OpenSCAD, change a number, set `part` to `"base"` or `"lid"`, F6, then File > Export > STL). The USB-C hole sits 5.6 mm above the inside floor, for the XIAO lying flat on its 3 mm pad.
 
 ## Later: more plants
 

@@ -93,7 +93,7 @@ The API key is fine to have in a public repo, that's normal for Firebase web app
 
 ## 4b. The sensor box (3D printed case)
 
-![case](case/preview_2port_dupont.png)
+![case](case/preview_mini_back.png)
 
 One box holds the board. Moisture sensors plug into 2 numbered DuPont sockets on the back, the light sensor looks up through the lid, and USB-C power goes in on the left. Port 1 is the plant the pet lives in; port 2 is a second plant she can name in the app.
 
@@ -106,21 +106,21 @@ One box holds the board. Moisture sensors plug into 2 numbered DuPont sockets on
 | Capacitive soil sensor v1.2 | 1 per plant | |
 | Light sensor from the night light | 1 | Sits in the lid. |
 | Resistors | 2 x 1k, 1 x 1M, 1 x 10k | A 1k per port (needed: it keeps the two sensors from fighting over D1), one 1M from D1 to GND (optional: an empty socket then reads as "nothing plugged in"), 10k for the light sensor. Salvaged ones are fine. |
-| Something to mount the XIAO on | 1 | A 70 x 50 mm perfboard fits the standoffs, or glue the XIAO to a scrap of board (see `usb_z` below). |
+| Hot glue | a dab | Holds the XIAO on its pad in the mini box. No perfboard needed. |
 | Any small push button | 1 (optional) | Wi-Fi setup from outside the box. The hole is 7 mm. |
-| M3 screws, about 8 mm | 4 (+4 for a perfboard) | Self-tapping into the plastic. Any small screws that bite will do. |
+| M3 screws, about 6 mm | 4 | Hold the lid on. Self-tapping into the plastic; any small screws that bite will do. |
 
-**Print:** PLA or PETG, 0.2 mm layers, 3 walls, 20% infill, no supports. `plant_buddy_base_2port_dupont.stl` open side up, `plant_buddy_lid.stl` as exported (top face down). Print `plant_buddy_fit_test_dupont.stl` first (about 10 minutes): try a DuPont housing, your USB-C cable, the light sensor, the button and a screw in it. If anything is tight or loose, change the size in `plant_buddy_case.scad` (OpenSCAD is free, sizes are at the top), set `ports = 2` and `jack_type = "dupont"`, press F6, then File > Export > STL with `part` set to `"base"` or `"lid"`. Other versions are in the folder too: 5 GX12 jacks (`plant_buddy_base.stl`) and 1 PC fan socket (`plant_buddy_base_1port_fan.stl`).
+**Print:** PLA or PETG, 0.2 mm layers, 3 walls, 20% infill, no supports. The mini box (about 55 x 49 x 27 mm): `plant_buddy_mini_base.stl` open side up, `plant_buddy_mini_lid.stl` as exported (top face down). Print `plant_buddy_fit_test_dupont.stl` first (about 10 minutes): try a DuPont housing, your USB-C cable, the light sensor, the button and a screw in it. If anything is tight or loose, change the size in `plant_buddy_case.scad` (OpenSCAD is free, sizes are at the top), set `ports = 2` and `jack_type = "dupont"`, press F6, then File > Export > STL with `part` set to `"base"` or `"lid"`. The mini box's sizes are in `plant_buddy_case_mini.scad`, which uses `plant_buddy_case.scad` for everything else. Other versions are in the folder too: the bigger 2-port DuPont box with room for a perfboard (`plant_buddy_base_2port_dupont.stl` with `plant_buddy_lid.stl`), 5 GX12 jacks (`plant_buddy_base.stl`) and 1 PC fan socket (`plant_buddy_base_1port_fan.stl`).
 
-**Measure before printing:** the USB-C hole height (`usb_z`) assumes the XIAO sits in female headers on a perfboard on the 5 mm standoffs. If you mount it another way, measure from the inside floor to the middle of the USB-C port and set `usb_z`. Put the XIAO at the left wall with its USB-C port flush with the inside, centred 16 mm from the front (`usb_y`). Cable ends wider than about 12.5 x 7.5 mm won't reach; most phone cables fit.
+**The XIAO in the mini box:** it lies flat on a 3 mm pad against the left wall, with its USB-C port in the hole (5.6 mm above the inside floor) and tabs at the corners to place it. Solder the wires straight to its pads, put the resistors in the wires under heatshrink, and hold the board down with a dab of hot glue. Cut the DuPont jumper wires short so everything fits under the lid. Cable ends wider than about 12.5 x 7.5 mm won't reach; most phone cables fit.
 
 **Build order:**
-1. Solder a 1k for each port and the one 1M on the board side (see `wiring.png`), then the light sensor's 10k.
+1. Solder a 1k into each port's signal wire and the light sensor's 10k (see `wiring.png`), with heatshrink over them, and the optional 1M from D1 to GND.
 2. Push each DuPont housing into its slot from inside until its face is level with the outside, so the collar behind it takes the push when a plug goes in. Glue it to the collar (hot glue or superglue). Wire pin 1 GND, pin 2 to the port's power pin (port 1: D4, port 2: D5), pin 3 through its own 1k to D1. The small dot beside each slot marks the GND end. Port 1 is marked 1, on the left when you look at the back.
 3. Wire each sensor's plug the same way: GND to pin 1, VCC to pin 2, AOUT to pin 3. DuPont plugs fit either way round, so paint a dot on the GND side of each plug (nail polish works) to match the dot on the case. Plugged in backwards, GND and signal swap (power stays on the middle pin), so the sensor reads nonsense until you flip it. That shouldn't harm it, but line the dots up anyway. For a plug that can only go in one way, use 1x4 housings with one end hole filled with glue on the socket and that pin cut off on the plug (set `dupont_w = 10.6` in the case file).
 4. Zip-tie each sensor cable to something near the plug, or add a dab of hot glue, so a tug can't pull it out.
 5. Push the light sensor into the lid from inside so its head is level with the top, dab of hot glue behind it. A drop of clear epoxy or a piece of clear tape over the top keeps watering splashes out.
-6. Mount the XIAO, plug in USB, check the Serial Monitor line before closing the lid. Then the start-up test: put both sensors in a glass of water and unplug and replug the USB 5 to 10 times. The board should start every time (nothing is on the start-up pins D0, D8 and D9, so it should).
+6. Set the XIAO on its pad, plug in USB, check the Serial Monitor line before closing the lid. Then the start-up test: put both sensors in a glass of water and unplug and replug the USB 5 to 10 times. The board should start every time (nothing is on the start-up pins D0, D8 and D9, so it should).
 
 Put the box where the plants get their light, with the lid facing up and not shaded by leaves, so the sun count matches what the plants see. The vents in the sides are under the lid's edge, so splashes from above don't get in, but keep the box out of the drip tray.
 
