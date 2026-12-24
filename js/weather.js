@@ -6,7 +6,7 @@
 const fract = v => v - Math.floor(v);
 const rnd = (i, s) => fract(Math.sin(i * 127.1 + s * 311.7) * 43758.5453);   // steady "random" 0..1 per flake
 
-// w: {snow 0..1, rain 0..1, wind m/s, calm: true for reduced motion}
+// w: {snow, rain, hail, clouds, fog, sun, rainbow 0..1, thunder, wind m/s, glow: 'dawn' | 'dusk' | null, calm: reduced motion}
 export function drawWeather(R, ctx, st, w) {
   const A = R.art, W = A.weather; if (!W || !R.img[W.mask]) return;
   const k = R.k, top = W.top || 216, cw = A.canvas[0] * k, ch = top * k;
@@ -22,8 +22,62 @@ export function drawWeather(R, ctx, st, w) {
   const col = (r, g, b, a = 1) => `rgba(${Math.min(255, Math.round(r * tint[0] + tint[3]))},${Math.min(255, Math.round(g * tint[1] + tint[4]))},${Math.min(255, Math.round(b * tint[2] + tint[5]))},${a})`;
   const px = (x, y, s) => c.fillRect(Math.round(x * k), Math.round(y * k), s, s);
 
+  const sky = (A.canvas[0]) * k;
+  // sunrise and sunset: a warm glow low in the sky
+  if (w.glow) {
+    const g = c.createLinearGradient(0, 0, 0, 95 * k), warm = w.glow === 'dawn' ? '255,170,140' : '255,140,70';
+    g.addColorStop(0, `rgba(${warm},0)`); g.addColorStop(1, `rgba(${warm},${w.glow === 'dawn' ? 0.42 : 0.4})`);
+    c.fillStyle = g; c.fillRect(0, 0, sky, 95 * k);
+    const g2 = c.createLinearGradient(0, W.glass[1] * k, 0, W.glass[3] * k);
+    g2.addColorStop(0, `rgba(${warm},0.25)`); g2.addColorStop(1, `rgba(${warm},0)`); c.fillStyle = g2; c.fillRect(0, W.glass[1] * k, sky, (W.glass[3] - W.glass[1]) * k);
+  }
+  // sun rays from the top right corner on clear days, turning very slowly
+  if (w.sun > 0) {
+    const ox = 176 * k, oy = -8 * k, turn = calm ? 0 : Math.sin(t * 0.08) * 0.05;
+    for (let i = 0; i < 6; i++) {
+      const a0 = 1.95 + i * 0.19 + turn, a1 = a0 + 0.07 + (i % 2) * 0.04, r = 260 * k;
+      const shimmer = calm ? 1 : 0.75 + 0.25 * Math.sin(t * 0.6 + i * 1.7);
+      c.fillStyle = `rgba(255,246,200,${(0.07 + (i % 3) * 0.025) * w.sun * shimmer})`;
+      c.beginPath(); c.moveTo(ox, oy); c.lineTo(ox + Math.cos(a0) * r, oy + Math.sin(a0) * r); c.lineTo(ox + Math.cos(a1) * r, oy + Math.sin(a1) * r); c.closePath(); c.fill();
+    }
+    const g = c.createRadialGradient(ox, oy, 0, ox, oy, 60 * k);
+    g.addColorStop(0, `rgba(255,248,210,${0.45 * w.sun})`); g.addColorStop(1, 'rgba(255,248,210,0)');
+    c.fillStyle = g; c.fillRect(0, 0, sky, 70 * k);
+  }
+  // a rainbow after the rain, arching behind the house (it shows in the sky and the window)
+  if (w.rainbow > 0) {
+    const cols = ['230,70,70', '240,150,60', '240,220,80', '110,190,90', '80,140,220', '140,100,200'];
+    c.lineWidth = k;
+    const bow = (cx, cy, r0, a) => cols.forEach((cc, i) => { c.strokeStyle = `rgba(${cc},${a * w.rainbow})`; c.beginPath(); c.arc(cx * k, cy * k, (r0 - i) * k, Math.PI * 1.02, Math.PI * 1.98); c.stroke(); });
+    bow(90, 300, 262, 0.5);                                              // the big one, peeking out on both sides of the roof
+    bow((W.glass[0] + W.glass[2]) / 2, W.glass[3] + 12, 34, 0.55);         // a little one through the window
+  }
+  // clouds drifting by, high in the sky and through the top of the window
+  if (w.clouds > 0) {
+    const n = Math.max(1, Math.round(6 * w.clouds)), span = A.canvas[0] + 60, dark = w.rain > 0 || w.thunder;
+    const shade = dark ? [150, 158, 170] : [222, 232, 242], lite = dark ? [178, 186, 196] : [250, 252, 255];
+    for (let i = 0; i < n; i++) {
+      const sp = (1.5 + rnd(i, 20) * 2 + wind * 0.4) * slow, x = ((rnd(i, 21) * span + t * sp) % span) - 40;
+      const y = i % 3 === 2 ? W.glass[1] + 8 + rnd(i, 22) * 10 : 6 + rnd(i, 23) * 55, sz = 0.7 + rnd(i, 24) * 0.6;
+      const puffs = [[0, 0, 7], [8, 1, 6], [-7, 2, 5], [3, -4, 5], [14, 3, 4]];
+      for (const [dx, dy, r] of puffs) blob(c, Math.round((x + dx * sz) * k), Math.round((y + dy * sz + 1) * k), Math.round(r * sz * k), col(...shade, dark ? 0.9 : 0.85));
+      for (const [dx, dy, r] of puffs) blob(c, Math.round((x + dx * sz - 0.6) * k), Math.round((y + dy * sz - 0.6) * k), Math.round(r * sz * 0.86 * k), col(...lite, dark ? 0.9 : 0.92));
+    }
+  }
   // the tree in the window, behind the bars
   if (W.tree) drawTree(c, k, W.tree, calm ? 0 : sway(t, wind, gust), col);
+  // fog: pale bands drifting slowly across
+  if (w.fog > 0) {
+    c.fillStyle = col(228, 232, 238, 0.3 * w.fog); c.fillRect(0, 0, cw, ch);   // an overall haze
+    for (let b = 0; b < 4; b++) {
+      const y = [W.glass[1] + 14, W.glass[1] + 30, 40, 70][b], h = 7 + b % 2 * 4, drift = (t * (1.5 + b) * slow) % 60;
+      for (let x = -60; x < A.canvas[0] + 60; x += 3) {
+        const thick = h * (0.6 + 0.4 * Math.sin((x + drift * (b % 2 ? 1 : -1)) / 11 + b));
+        c.fillStyle = col(238, 241, 245, 0.32 * w.fog);
+        c.fillRect(Math.round(x * k), Math.round((y - thick / 2) * k), 3 * k, Math.round(thick * k));
+      }
+    }
+  }
 
   // snow: three depths, small and faint far away, bigger and brighter close up, each flake drifting side to side
   if (w.snow > 0) {
@@ -59,6 +113,24 @@ export function drawWeather(R, ctx, st, w) {
       for (let j = 1; j <= Math.round(slide * 6); j++) c.fillRect(Math.round(x * k), Math.round((y - j) * k), Math.max(1, Math.round(k / 2)), k);
       c.fillStyle = col(235, 245, 255, 0.85); px(x, y, Math.max(2, Math.round(k * 0.8)));
       c.fillStyle = col(90, 110, 140, 0.5); c.fillRect(Math.round(x * k), Math.round((y + 0.8) * k), Math.max(2, Math.round(k * 0.8)), Math.max(1, Math.round(k / 3)));
+    }
+  }
+  // hail: small white pellets falling fast and straight
+  if (w.hail > 0) {
+    const n = Math.round((calm ? 20 : 45) * w.hail), span = A.canvas[0] + 10;
+    c.fillStyle = col(245, 250, 255, 0.95);
+    for (let i = 0; i < n; i++) {
+      const sp = (150 + rnd(i, 30) * 40) * slow, y = fract(rnd(i, 31) + t * sp / top) * (top + 6) - 4;
+      const x = ((rnd(i, 32) * span + y * Math.min(0.6, wind / 15)) % span + span) % span - 5;
+      px(x, y, Math.max(2, Math.round(k * 0.9)));
+    }
+  }
+  // thunder: a soft flash now and then (one gentle fade, never a strobe), off with reduced motion
+  if (w.thunder && !calm) {
+    const cyc = Math.floor(t / 11), p = t - cyc * 11 - rnd(cyc, 40) * 6;
+    if (p > 0 && p < 0.6) {
+      const a = (p < 0.12 ? p / 0.12 : 1 - (p - 0.12) / 0.48) * 0.38;
+      c.fillStyle = `rgba(235,240,255,${a})`; c.fillRect(0, 0, cw, ch);
     }
   }
   // a windy day blows a few leaves past

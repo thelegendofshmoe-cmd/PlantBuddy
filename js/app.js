@@ -176,7 +176,8 @@ function frame() {
     badges: [newNote() ? 'notes' : null, newItems().length ? 'decor' : null], pressed: S.pressed,
     placed: placedNow(), sel: S.sel, editing: !!S.edit, thumbs: S.thumbs, certs: S.dev.certs || {}, petScale: petScale(), lamp: R.art.lamp ? R.art.lamp[scene] || 0 : 0,
     candles: HD.hanukkahCandles(now),
-    weather: windowWeather({ real: S.wx, scene, december: L.isChristmas(date), calm: reducedMotion() }) });
+    weather: windowWeather({ real: S.wx, scene, december: L.isChristmas(date), calm: reducedMotion(), hour: date.getHours() + date.getMinutes() / 60,
+      rainEnded: Math.min(...[lastWatered() ? now - lastWatered() - L.RAIN_MS : -1, S.wxRainStop ? now - S.wxRainStop : -1].filter(v => v >= 0), Infinity) }) });
   weatherTick(now);
   statusLine();
   greet(now);
@@ -190,7 +191,7 @@ function weatherTick(now) {
   const key = pl.lat + ',' + pl.lon;
   if (S.wxBusy || (S.wxKey === key && now - (S.wxAt || 0) < 30 * 60000)) return;
   S.wxBusy = true; S.wxKey = key; S.wxAt = now;
-  currentWeather(pl.lat, pl.lon).then(w => { S.wx = w; }).catch(e => { console.warn(e); S.wxAt = now - 25 * 60000; }).finally(() => { S.wxBusy = false; });
+  currentWeather(pl.lat, pl.lon).then(w => { if (S.wx && S.wx.rain > 0 && !w.rain) S.wxRainStop = Date.now(); S.wx = w; }).catch(e => { console.warn(e); S.wxAt = now - 25 * 60000; }).finally(() => { S.wxBusy = false; });
 }
 let lastStatus = '';
 function statusLine() {
@@ -440,29 +441,30 @@ SHEETS.care = body => {
       h('div', { class: 'row' }, h('div', { class: 'big', text: m === null ? '--' : m + '%' }),
         h('div', { class: 'grow' }, h('b', { text: sensorGone() ? 'Check the sensor' : L.soilWord(m, p) }), h('div', { class: 'muted', text: sensorGone() ? 'The moisture sensor on port 1 looks unplugged. Push it back into its socket.' : l.ts ? 'Checked ' + L.fmtAgo(Date.now() - l.ts) : 'No reading yet' }))),
       bar(m, p),
-      h('p', { class: 'muted', text: `Happy between ${p.min}% and ${p.max}%. Watering stops at ${p.target}%.` }),
+      h('p', { class: 'muted', text: `Happy between ${p.min}% and ${p.max}%.` + (hasPump() ? ` Watering stops at ${p.target}%.` : '') }),
     );
     const ch = h('canvas', { class: 'chart', width: 600, height: 260 });
     put(wrap, h('h3', { text: 'Last 7 days' }), ch); chart(ch, p);
     const tips = tipsFor(L.portList(l, settings())[0]);
     if (tips.length) put(wrap, h('h3', { text: 'Care tips' }), tipList(tips));
 
-    const pumpCard = h('div', { class: 'card' }, h('b', { text: 'Water from here' }));
-    if (l.pump === 'none' && !run) {
-      put(pumpCard, h('p', { class: 'muted', text: 'No pump is fitted, so watering is by hand. Tap the button below after a drink so the pet knows.' }));
-    } else if (run) {
-      put(pumpCard, h('p', { text: `${run.state === 'soaking' ? 'Letting it soak in' : 'Pumping'}... soil ${run.m}% (target ${p.target}%), pumped ${(run.pumpMs / 1000).toFixed(0)} of ${p.maxSecs} s` }),
-        h('button', { class: 'btn red', text: 'Stop watering', onclick: () => write(`${P}/water/stop`, run.n) }));
-    } else {
-      put(pumpCard, h('p', { class: 'muted', text: `Gives short sips and checks the soil between them. Stops at ${p.target}% or after ${p.maxSecs} s of pumping, whichever comes first.` }));
-      const btn = h('button', { class: 'btn primary', text: 'Water now', onclick: () => waterNow(btn) });
-      if (!online()) { btn.disabled = true; put(pumpCard, h('p', { class: 'muted', text: 'The plant is offline right now.' })); }
-      put(pumpCard, btn);
-      if (S.lastReqN) put(pumpCard, h('p', { class: 'muted', text: 'Sent. Waiting for the plant to start...' }));
+    if (!hasPump() && !run) put(wrap, handCard(p, l, m));
+    else {
+      const pumpCard = h('div', { class: 'card' }, h('b', { text: 'Water from here' }));
+      if (run) {
+        put(pumpCard, h('p', { text: `${run.state === 'soaking' ? 'Letting it soak in' : 'Pumping'}... soil ${run.m}% (target ${p.target}%), pumped ${(run.pumpMs / 1000).toFixed(0)} of ${p.maxSecs} s` }),
+          h('button', { class: 'btn red', text: 'Stop watering', onclick: () => write(`${P}/water/stop`, run.n) }));
+      } else {
+        put(pumpCard, h('p', { class: 'muted', text: `Gives short sips and checks the soil between them. Stops at ${p.target}% or after ${p.maxSecs} s of pumping, whichever comes first.` }));
+        const btn = h('button', { class: 'btn primary', text: 'Water now', onclick: () => waterNow(btn) });
+        if (!online()) { btn.disabled = true; put(pumpCard, h('p', { class: 'muted', text: 'The plant is offline right now.' })); }
+        put(pumpCard, btn);
+        if (S.lastReqN) put(pumpCard, h('p', { class: 'muted', text: 'Sent. Waiting for the plant to start...' }));
+      }
+      if (ack && ack.at) put(pumpCard, h('p', { class: 'muted', text: `Last time (${L.fmtAgo(Date.now() - ack.at)}): ${L.RESULT_TEXT[ack.result] || ack.result}` + (ack.pumpMs ? `. Pumped ${(ack.pumpMs / 1000).toFixed(0)} s, soil ${ack.m0}% to ${ack.m1}%.` : '.') }));
+      put(wrap, pumpCard);
+      put(wrap, h('button', { class: 'btn small', text: 'I watered it by hand', onclick: () => handWatered() }));
     }
-    if (ack && ack.at) put(pumpCard, h('p', { class: 'muted', text: `Last time (${L.fmtAgo(Date.now() - ack.at)}): ${L.RESULT_TEXT[ack.result] || ack.result}` + (ack.pumpMs ? `. Pumped ${(ack.pumpMs / 1000).toFixed(0)} s, soil ${ack.m0}% to ${ack.m1}%.` : '.') }));
-    put(wrap, pumpCard);
-    put(wrap, h('button', { class: 'btn small', text: 'I watered it by hand', onclick: () => { write(`${P}/care/watered`, TIMESTAMP); toast('Noted, thank you!'); } }));
 
     const others = L.portList(l, settings()).filter(x => !x.main);
     if (others.length) {
@@ -535,6 +537,29 @@ function chart(cv, p, key = 'm') {
   if (pts.length < 2) { c.fillText('Not enough readings yet', W / 2 - 110, H / 2); return; }
   c.strokeStyle = '#4fa3d9'; c.lineWidth = 4; c.beginPath();
   pts.forEach((q, i) => i ? c.lineTo(X(q.t), Y(q.m)) : c.moveTo(X(q.t), Y(q.m))); c.stroke();
+}
+// A pump counts as fitted once the board says so. Until then (or with no board paired yet) watering is by hand.
+const hasPump = () => { const pm = (S.dev.live || {}).pump; return pm === 'ready' || pm === 'running'; };
+// About how many days between drinks, from the plant's thirsty level (dry-loving plants wait longer).
+const waterDays = p => p.min <= 12 ? 14 : p.min <= 20 ? 10 : p.min <= 30 ? 7 : p.min <= 40 ? 5 : 3;
+function handWatered() {
+  write(`${P}/care/watered`, TIMESTAMP);
+  closeSheet();
+  S.wiggleUntil = Date.now() + 1800; S.heartUntil = Date.now() + 2600;
+  say('Ahh, thank you!', 3000);
+}
+function handCard(p, l, m) {
+  const last = care().watered || 0, every = waterDays(p), name = p.name.split(' (')[0];
+  const next = (last || care().start || Date.now()) + every * L.DAY;
+  const card = h('div', { class: 'card' }, h('b', { text: 'Watering' }));
+  put(card, h('p', {}, h('span', { class: 'muted', text: 'Last drink: ' }), h('b', { text: last ? `${fmtDate(last)} (${L.fmtAgo(Date.now() - last)})` : 'not logged yet' })));
+  const now = typeof m === 'number' && online();
+  put(card, h('p', { class: 'muted', text: now
+    ? (m < p.min ? `The soil is at ${m}%, so it's thirsty now.` : `The soil is at ${m}%, so no water is needed yet. The pet looks thirsty when it is.`) + ` A ${name} usually needs a drink about every ${every} days.`
+    : `A ${name} usually needs a drink about every ${every} days, so check around ${fmtDate(next)}. Feel the top of the soil first.` }));
+  put(card, h('button', { class: 'btn primary', text: 'I watered it', onclick: () => handWatered() }),
+    h('p', { class: 'muted', text: 'Watering from the phone can be added later with a small pump. The Water now button shows up here by itself once a pump is connected.' }));
+  return card;
 }
 async function waterNow(btn) {
   const p = profile(), s = settings();
@@ -873,7 +898,7 @@ SHEETS.menu = body => {
   let taps = 0;
   put(body, h('h2', { text: 'Menu' }), h('ul', { class: 'list' },
     item('Choose plant', p.name, () => openSheet('plants')),
-    item('Watering and care settings', `Water to ${p.target}%, max ${p.maxSecs} s`, () => openSheet('plantset')),
+    item('Watering and care settings', hasPump() ? `Water to ${p.target}%, max ${p.maxSecs} s` : `Thirsty below ${p.min}%, too wet above ${p.max}%`, () => openSheet('plantset')),
     ports.length > 1 ? item('Sensor ports', `${ports.filter(x => x.on).length} of ${ports.length} have a sensor plugged in`, () => openSheet('ports')) : null,
     item('Care guides', 'Indoor and outdoor plants: watering, light, pets and more', () => openSheet('guides')),
     item('Names', `${settings().petName || 'Sprout'}`, () => openSheet('names')),
@@ -904,12 +929,12 @@ SHEETS.plantset = body => {
     return [h('label', { class: 'f' }, label + ': ', out), r, help ? h('div', { class: 'muted', text: help }) : null];
   };
   put(body, h('h2', { text: 'Watering and care' }), h('p', { class: 'muted', text: `Starting values come from ${p.name}.` }),
-    h('h3', { text: 'Watering' }),
-    slider('target', 'Stop watering at', 10, 95, '%', 'The pump stops once the soil reads this.'),
-    slider('maxSecs', 'Max watering time', 2, 30, ' s', 'Total pumping time. It always stops here, even if the target is not reached.'),
-    slider('burstSecs', 'Each sip', 1, 5, ' s'),
-    slider('soakSecs', 'Soak time between sips', 10, 60, ' s', 'The sensor needs a moment to feel the water.'),
-    slider('cooldownMin', 'Rest between waterings', 10, 240, ' min'),
+    hasPump() ? [h('h3', { text: 'Watering' }),
+      slider('target', 'Stop watering at', 10, 95, '%', 'The pump stops once the soil reads this.'),
+      slider('maxSecs', 'Max watering time', 2, 30, ' s', 'Total pumping time. It always stops here, even if the target is not reached.'),
+      slider('burstSecs', 'Each sip', 1, 5, ' s'),
+      slider('soakSecs', 'Soak time between sips', 10, 60, ' s', 'The sensor needs a moment to feel the water.'),
+      slider('cooldownMin', 'Rest between waterings', 10, 240, ' min')] : null,
     h('h3', { text: 'Mood' }),
     slider('min', 'Thirsty below', 0, 80, '%'),
     slider('max', 'Too wet above', 20, 100, '%'),
