@@ -16,6 +16,7 @@ const FONT = {
 };
 
 import { drawOrder, sizeOf, coverCrop, ROOM, petBox, petScaleOf } from './decor.js';
+import { drawWeather } from './weather.js';
 
 export class Renderer {
   constructor({ base = 'art/', loadImage, makeCanvas }) {
@@ -28,6 +29,7 @@ export class Renderer {
     for (const a of Object.values(art.pet)) files.add(a.file);
     for (const b of Object.values(art.bubbles)) files.add(b.file);
     files.add(art.ui.meter.file); files.add(art.ui.badge.file);
+    if (art.weather && art.weather.mask) files.add(art.weather.mask);
     for (const b of art.ui.buttons) files.add(b.file);
     if (catalog) for (const it of catalog.items.values()) for (const f of this.itemFiles(it)) files.add(f);
     await Promise.all([...files].map(async f => {
@@ -204,6 +206,7 @@ export class Renderer {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, this.W, this.H);
     this._blit(ctx, A.rooms[st.scene] || A.rooms.day, 0, 0, A.canvas[0], A.canvas[1]);
+    if (st.weather) drawWeather(this, ctx, st, st.weather);   // snow, rain and the window tree, behind everything in the room
 
     const order = this.order(st.placed || {});
     // soft shadows under big furniture standing on the floor, and under the pet

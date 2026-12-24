@@ -8,8 +8,8 @@
   "day": "rooms/day.png",
   "evening": "rooms/evening.png",
   "night": "rooms/night.png",
-  "rain": "rooms/rain.png",
-  "christmas": "rooms/christmas.png"
+  "rain": "rooms/rain_clear.png",
+  "christmas": "rooms/christmas_clear.png"
  },
  "sky": {
   "day": "#7cc6ee",
@@ -682,5 +682,20 @@
  "pet_pad": [
   6,
   10
- ]
+ ],
+ "weather": {
+  "_readme": "Animated snow, rain and a tree in the window. mask: white where it is outdoors (sky around the roof and the window glass), the rest see-through. christmas_clear and rain_clear are the old rooms with the painted snow dots and rain lines taken out (the originals are still in rooms/). glass: the window in art pixels. tree: where the little tree stands in the window (its trunk bottom). top: weather is only drawn above this line.",
+  "mask": "rooms/outdoor_mask.png",
+  "glass": [
+   35,
+   157,
+   73,
+   211
+  ],
+  "tree": [
+   45,
+   203
+  ],
+  "top": 216
+ }
 }

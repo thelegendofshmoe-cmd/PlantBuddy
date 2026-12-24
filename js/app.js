@@ -6,8 +6,9 @@ import * as L from './logic.js';
 import { seedDemo, runDemoDevice } from './demo.js';
 import * as D from './decor.js';
 import * as HD from './holidays.js';
+import { currentWeather, findTown, windowWeather } from './forecast.js';
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const $ = s => document.querySelector(s);
 const h = (tag, props = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -158,7 +159,8 @@ function tipList(tips) {
 // ---------- drawing ----------
 function frame() {
   const now = Date.now(), date = new Date(now), p = profile(), l = live(), st = settings();
-  const scene = L.sceneFor(date, lastWatered());
+  let scene = L.sceneFor(date, lastWatered());
+  if (scene === 'day' && S.wx && S.wx.rain > 0) scene = 'rain';   // a rainy day outside looks grey inside too
   if (scene !== S.scene) { S.scene = scene; layout(); }
   const mood = L.moodFor({ now, scene, live: l, profile: p, blushUntil: S.blushUntil, wiggleUntil: S.wiggleUntil });
   if (mood !== S.mood) { S.mood = mood; S.t0 = now; }
@@ -173,10 +175,22 @@ function frame() {
     meter: { m: run ? run.m : m, min: p.min, max: p.max, target: p.target, offline: !online() }, label,
     badges: [newNote() ? 'notes' : null, newItems().length ? 'decor' : null], pressed: S.pressed,
     placed: placedNow(), sel: S.sel, editing: !!S.edit, thumbs: S.thumbs, certs: S.dev.certs || {}, petScale: petScale(), lamp: R.art.lamp ? R.art.lamp[scene] || 0 : 0,
-    candles: HD.hanukkahCandles(now) });
+    candles: HD.hanukkahCandles(now),
+    weather: windowWeather({ real: S.wx, scene, december: L.isChristmas(date), calm: reducedMotion() }) });
+  weatherTick(now);
   statusLine();
   greet(now);
   requestAnimationFrame(frame);
+}
+// ---------- weather in the window ----------
+const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+function weatherTick(now) {
+  const pl = settings().place;
+  if (!pl || typeof pl.lat !== 'number') { S.wx = null; return; }
+  const key = pl.lat + ',' + pl.lon;
+  if (S.wxBusy || (S.wxKey === key && now - (S.wxAt || 0) < 30 * 60000)) return;
+  S.wxBusy = true; S.wxKey = key; S.wxAt = now;
+  currentWeather(pl.lat, pl.lon).then(w => { S.wx = w; }).catch(e => { console.warn(e); S.wxAt = now - 25 * 60000; }).finally(() => { S.wxBusy = false; });
 }
 let lastStatus = '';
 function statusLine() {
@@ -865,6 +879,7 @@ SHEETS.menu = body => {
     item('Names', `${settings().petName || 'Sprout'}`, () => openSheet('names')),
     item('Certificates', 'Photos for the certificate frames', () => openSheet('certs')),
     item('Phone alerts', 'Get a ping when the plant needs you', () => openSheet('alerts')),
+    item('Weather in the window', settings().place ? settings().place.name : 'Off. Pick a town for real rain, snow and wind', () => openSheet('weather')),
     writer() ? item('Write love notes', 'Writer mode', () => openSheet('writer')) : null,
     item('Plant code', deviceId === 'demo' ? 'Demo plant' : 'Pair another phone', () => openSheet('code')),
     item('Help', 'Sensor check and tips', () => openSheet('help'))),
@@ -938,6 +953,25 @@ SHEETS.alerts = body => {
         await saveSettings({ ntfyTopic: topic, alerts: a });
         try { const r = await fetch('https://ntfy.sh/' + encodeURIComponent(topic), { method: 'POST', body: `Hi from ${s.petName || 'Sprout'}! Alerts are working.`, headers: { Title: 'Plant Buddy' } }); toast(r.ok ? 'Sent! Check ntfy.' : 'ntfy said ' + r.status); } catch (e) { toast('Could not reach ntfy'); }
       } })));
+};
+
+SHEETS.weather = body => {
+  const pl = settings().place, q = h('input', { type: 'search', placeholder: 'Town or city' }), ul = h('ul', { class: 'list' });
+  const wx = S.wx, now = wx ? (wx.snow ? 'Snowing' : wx.rain ? 'Raining' : 'Dry') + `, wind ${Math.round(wx.wind * 3.6)} km/h (${Math.round(wx.wind * 2.237)} mph)` : null;
+  put(body, h('h2', { text: 'Weather in the window' }),
+    h('p', { class: 'muted', text: 'Pick a town and the window shows its real weather: rain, snow, and the little tree blowing on windy days. December always has a bit of snow. The weather comes from Open-Meteo, a free weather service, and only the town\'s position is sent.' }),
+    pl ? h('div', { class: 'card' }, h('b', { text: pl.name }), h('div', { class: 'muted', text: now ? 'Right now: ' + now : 'Checking the weather...' })) : null,
+    q, h('p', {}, h('button', { class: 'btn', text: 'Search', onclick: async () => {
+      const v = q.value.trim(); if (!v) return;
+      ul.innerHTML = ''; ul.append(h('li', {}, h('span', { class: 'muted', text: 'Searching...' })));
+      try {
+        const res = await findTown(v); ul.innerHTML = '';
+        if (!res.length) ul.append(h('li', {}, h('span', { class: 'muted', text: 'No town by that name. Try a bigger city nearby.' })));
+        for (const p of res) ul.append(h('li', { class: 'pick', onclick: async () => { if (await saveSettings({ place: p })) { S.wxAt = 0; toast('Weather on for ' + p.name.split(',')[0]); closeSheet(); } } }, h('div', { class: 'grow' }, h('b', { text: p.name })), '›'));
+      } catch (e) { ul.innerHTML = ''; toast('Could not reach the weather service'); }
+    } })), ul,
+    pl ? h('p', {}, h('button', { class: 'btn small', text: 'Turn real weather off', onclick: async () => { if (await saveSettings({ place: null })) { S.wx = null; toast('Turned off'); closeSheet(); } } })) : null);
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') body.querySelector('button.btn:not(.small)').click(); });
 };
 
 SHEETS.code = body => {
