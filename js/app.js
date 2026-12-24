@@ -90,6 +90,7 @@ function onData(dev) {
   if (!d.settings) write(`${P}/settings`, defaultSettings(), true);
   if (!d.home || !d.home.placed) { if (!S.seeded) { S.seeded = true; write(`${P}/home/placed`, startPlaced(), true); } }
   checkUnlocks(now);
+  giveWelcome();
   loadThumbs();
   if (!writer()) {
     const ns = L.pickNote(d.notes, d.noteState || {}, now, +(d.settings?.noteEvery || 1));
@@ -251,6 +252,22 @@ function checkUnlocks(now) {
   const up = {};
   for (const id of ids) { up[`home/unlocked/${id}`] = TIMESTAMP; up[`home/newItems/${id}`] = true; }
   db.update(P, up).catch(e => console.warn(e));
+}
+// A one-time welcome gift: Hanukkah 2026 ended (Dec 12) before she got Plant Buddy for Christmas, so the
+// Hanukkah decor is unlocked and put out in her room the first time the app opens. Her own room is kept:
+// these are added to it. The mark lives in home/greeted, so it happens once per plant.
+const WELCOME = { mark: 'gift-hanukkah-2026', unlock: 'hanukkah', until: new Date(2027, 2, 1).getTime(), place: [
+  { item: 'rug_hanukkah', x: 90, y: 334 }, { item: 'hanukkah_banner', x: 90, y: 142 }, { item: 'star_of_david', x: 89, y: 218 },
+  { item: 'menorah', x: 140, y: 181, z: 1 }, { item: 'dreidel', x: 64, y: 343 }, { item: 'gelt', x: 120, y: 344 }, { item: 'sufganiyot', x: 60, y: 352 }] };
+function giveWelcome() {
+  const hm = home();
+  if (!CAT || !S.gotData || !hm.placed || S.welcomed || (hm.greeted || {})[WELCOME.mark] || Date.now() > WELCOME.until) return;
+  S.welcomed = true;
+  const up = { [`home/greeted/${WELCOME.mark}`]: TIMESTAMP };
+  for (const it of CAT.items.values()) if (it.unlock === WELCOME.unlock && !(hm.unlocked || {})[it.id]) { up[`home/unlocked/${it.id}`] = TIMESTAMP; up[`home/newItems/${it.id}`] = true; }
+  let t = Date.now();
+  for (const p of WELCOME.place) if (CAT.items.has(p.item)) up[`home/placed/${newKey()}${t}`] = { z: 0, flip: false, ...p, t: t++ };
+  db.update(P, up).catch(e => { S.welcomed = false; console.warn(e); });
 }
 function holidayHello(now) {
   if (writer() || S.sheet || S.edit || !S.gotData) return;
