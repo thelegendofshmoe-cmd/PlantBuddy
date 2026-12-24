@@ -125,6 +125,13 @@ const sensorGone = () => { const l = S.dev.live; return !!(l && l.sensorOk === f
 const live = () => { const l = S.dev.live || {}; return l.sensorOk === false ? { ...l, m: null } : l; };
 const care = () => S.dev.care || {};
 const online = () => { const l = live(); return l.ts && Date.now() - l.ts < L.OFFLINE_MS; };
+// The note she always sees: shows in Love notes whenever no new note is waiting. Joe can change it or turn it off
+// in writer mode (settings.standingNote; an empty string means off). It counts as new (red dot, envelope) the first
+// time and again each time its words change (standingSeen keeps the words she last saw).
+const DEFAULT_NOTE = "Hello my love! I'm always thinking of you and don't know where I would be without you. Thank you for making my life what I never thought it could be. I love you forever and ever!";
+const standingNote = () => { const v = settings().standingNote; return typeof v === 'string' ? v : DEFAULT_NOTE; };
+const standingNew = () => S.gotData && !!standingNote() && S.dev.standingSeen !== standingNote();
+const newNote = () => !writer() && (notePending() || standingNew());
 const notePending = () => { const ns = S.dev.noteState, n = S.dev.notes; return !!(ns && ns.pending && n && n[ns.pending] && !n[ns.pending].shown); };
 const lastWatered = () => Math.max(care().watered || 0, 0);
 // Care tips (sun and watering) for one port, worked out from the last few days of readings.
@@ -156,7 +163,7 @@ function frame() {
   const mood = L.moodFor({ now, scene, live: l, profile: p, blushUntil: S.blushUntil, wiggleUntil: S.wiggleUntil });
   if (mood !== S.mood) { S.mood = mood; S.t0 = now; }
   const due = [...L.careDue(care(), p, now, l), ...petTips(now)];
-  const b = now < S.heartUntil ? { icon: 'heart' } : L.bubbleFor({ notePending: notePending() && !writer(), due, mood, now });
+  const b = now < S.heartUntil ? { icon: 'heart' } : L.bubbleFor({ notePending: newNote(), due, mood, now });
   const run = S.dev.water && S.dev.water.run;
   const m = typeof l.m === 'number' ? Math.round(l.m) : null;
   const name = (st.petName || 'Sprout').slice(0, 12);
@@ -164,7 +171,7 @@ function frame() {
   const ctx = $('#room').getContext('2d');
   S.order = R.draw(ctx, { scene, mood, t0: S.t0, now, bubble: b && b.icon,
     meter: { m: run ? run.m : m, min: p.min, max: p.max, target: p.target, offline: !online() }, label,
-    badges: [notePending() && !writer() ? 'notes' : null, newItems().length ? 'decor' : null], pressed: S.pressed,
+    badges: [newNote() ? 'notes' : null, newItems().length ? 'decor' : null], pressed: S.pressed,
     placed: placedNow(), sel: S.sel, editing: !!S.edit, thumbs: S.thumbs, certs: S.dev.certs || {}, petScale: petScale(), lamp: R.art.lamp ? R.art.lamp[scene] || 0 : 0,
     candles: HD.hanukkahCandles(now) });
   statusLine();
@@ -190,7 +197,8 @@ function greet(now) {
   localStorage.setItem('pb.greet', today);
   const hr = d.getHours();
   const hi = hr < 12 ? 'Good morning' : hr < 18 ? 'Hi' : 'Good evening';
-  setTimeout(() => { say(`${hi}${her ? ', ' + her : ''}!`); S.wiggleUntil = Date.now() + 1500; }, 600);
+  // With a new love note waiting, nothing pops up: the pet just wiggles and the envelope's red dot says there's mail.
+  setTimeout(() => { if (!newNote()) say(`${hi}${her ? ', ' + her : ''}!`); S.wiggleUntil = Date.now() + 1500; }, 600);
 }
 
 // ---------- taps ----------
@@ -204,7 +212,7 @@ function onDown(e) {
   if (it && it.it.kind === 'certificate' && !(hit === 'pet' && it.y < D.PET_BASE))
     return it.cert && (S.dev.certs || {})[it.cert] ? openSheet('certview', it.cert) : openSheet('certpick', { key: it.key });
   if (hit === 'pet') {
-    const b = L.bubbleFor({ notePending: notePending() && !writer(), due: L.careDue(care(), profile(), Date.now(), live()), mood: S.mood, now: Date.now() });
+    const b = L.bubbleFor({ notePending: newNote(), due: L.careDue(care(), profile(), Date.now(), live()), mood: S.mood, now: Date.now() });
     if (b) return openSheet(b.open);
     S.wiggleUntil = Date.now() + 1300; S.heartUntil = Date.now() + 2200;
   }
@@ -671,6 +679,12 @@ SHEETS.notes = body => {
     put(body, noteCard(n, st));
     db.update(`${P}`, { [`notes/${k}/shown`]: TIMESTAMP, noteState: { ...d.noteState, pending: null, last: Date.now() } }).catch(() => {});
     S.blushUntil = Date.now() + 7000; S.heartUntil = Date.now() + 7000;
+  } else if (standingNote()) {
+    put(body, noteCard({ text: standingNote() }, st));
+    if (standingNew()) {
+      write(`${P}/standingSeen`, standingNote(), true);
+      S.blushUntil = Date.now() + 7000; S.heartUntil = Date.now() + 7000;
+    }
   } else {
     put(body, h('p', { text: 'No new note right now. Check back tomorrow.' }));
   }
@@ -686,16 +700,23 @@ const noteCard = (n, st) => h('div', { class: 'note' }, n.text, st.fromName ? h(
 SHEETS.writer = body => {
   const notes = S.dev.notes || {}, st = settings();
   const ta = h('textarea', { placeholder: 'Write something sweet...' , maxlength: 500 });
+  const standing = h('textarea', { maxlength: 500, placeholder: 'Empty = turned off' }); standing.value = standingNote();
   const date = h('input', { type: 'date' });
   put(body, h('h2', { text: 'Write love notes' }),
     h('p', { class: 'muted', text: 'She gets one new note at a time, picked at random, with a red dot on the envelope. A note with a date waits for that day.' }),
+    h('h3', { text: 'Add a new note' }),
     ta, h('label', { class: 'f', text: 'Show on a certain day (optional)' }), date,
     h('p', {}, h('button', { class: 'btn primary', text: 'Add note', onclick: async () => {
       const text = ta.value.trim(); if (!text) return;
       try { await db.push(`${P}/notes`, { text, showOn: date.value || '', created: TIMESTAMP }); toast('Note saved'); openSheet('writer'); } catch (e) { toast('Could not save: ' + e.message); }
     } })),
     h('label', { class: 'f', text: 'A new note every' }),
-    seg([['1', '1 day'], ['2', '2 days'], ['3', '3 days'], ['7', 'week']], String(st.noteEvery || 1), v => saveSettings({ noteEvery: +v })));
+    seg([['1', '1 day'], ['2', '2 days'], ['3', '3 days'], ['7', 'week']], String(st.noteEvery || 1), v => saveSettings({ noteEvery: +v })),
+    h('h3', { text: 'The note she always sees' }),
+    h('p', { class: 'muted', text: 'Shows whenever no new note is waiting. She gets a red dot each time you change it.' }),
+    standing, h('p', { class: 'row' },
+      h('button', { class: 'btn primary', text: 'Save this note', onclick: async () => { if (await saveSettings({ standingNote: standing.value.trim() })) toast(standing.value.trim() ? 'Saved' : 'Turned off'); } }),
+      h('button', { class: 'btn small', text: 'Turn it off', onclick: async () => { if (await saveSettings({ standingNote: '' })) { standing.value = ''; toast('Turned off'); } } })));
   const list = Object.entries(notes).sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
   const waiting = list.filter(([, n]) => !n.shown).length;
   put(body, h('h3', { text: `Your notes (${waiting} waiting, ${list.length - waiting} read)` }),
