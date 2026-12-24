@@ -97,5 +97,7 @@ export function unlockLabel(key, from = new Date()) {
   if (key === 'gift') return 'A surprise for later';
   const h = HOLIDAY_BY_KEY[key]; if (!h) return 'Locked';
   const d = nextStart(key, from);
-  return d ? `Unlocks for ${h.name} (${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })})` : `Unlocks for ${h.name}`;
+  // next year's date gets its year, so a holiday that just ended doesn't read as coming up
+  const far = d && d - from > 300 * 86400000;
+  return d ? `Unlocks for ${h.name} (${d.toLocaleDateString(undefined, far ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' })})` : `Unlocks for ${h.name}`;
 }

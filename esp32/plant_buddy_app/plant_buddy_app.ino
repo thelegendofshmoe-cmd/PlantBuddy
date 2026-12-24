@@ -463,6 +463,16 @@ void pollWater() {
 String portalHtml;
 WiFiManagerParameter *portalInfo = nullptr;
 void startWiFi(bool forcePortal) {
+  if (!forcePortal && strlen(WIFI_NAME) > 0) {   // Wi-Fi typed into config.h
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(WIFI_NAME, WIFI_PASSWORD);
+    Serial.printf("[wifi] joining %s", WIFI_NAME);
+    for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) { delay(500); Serial.print("."); }
+    Serial.println();
+    if (WiFi.status() == WL_CONNECTED) { Serial.println("[wifi] connected"); return; }
+    Serial.println("[wifi] couldn't join the Wi-Fi in config.h. Check the name and password. Trying saved Wi-Fi / setup page.");
+  }
   WiFiManager wm;
   portalHtml = "<p style='margin:12px 0'>Plant code: <b>" + deviceId + "</b></p>";
   if (!portalInfo) portalInfo = new WiFiManagerParameter(portalHtml.c_str());   // shows the code on the setup page

@@ -1,13 +1,13 @@
 // Plant Buddy phone app: the mushroom home, care, love notes, decorating and remote watering.
 import { Renderer } from './render.js';
 import { FireDB, FakeDB, TIMESTAMP } from './db.js';
-import { PLANTS, LIGHT_WORDS, LIGHT_HOURS, plantByKey, careGuide, AFTER_REPOT } from './plants.js';
+import { PLANTS, LIGHT_WORDS, LIGHT_HOURS, plantByKey, careGuide, AFTER_REPOT, whereOf, petSafe, SENSOR_OUTSIDE } from './plants.js';
 import * as L from './logic.js';
 import { seedDemo, runDemoDevice } from './demo.js';
 import * as D from './decor.js';
 import * as HD from './holidays.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const $ = s => document.querySelector(s);
 const h = (tag, props = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -18,6 +18,8 @@ const h = (tag, props = {}, ...kids) => {
   for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) el.append(c.nodeType ? c : document.createTextNode(c));
   return el;
 };
+// append that skips empty slots and flattens lists, so `cond ? el : null` and helpers that return arrays are safe
+const put = (el, ...kids) => { el.append(...kids.flat(2).filter(c => c !== null && c !== undefined && c !== false)); return el; };
 const toast = (msg, ms = 3500) => { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); };
 const fmtDate = t => t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '-';
 
@@ -116,7 +118,10 @@ async function saveSettings(patch) {
 }
 const settings = () => S.dev.settings || defaultSettings();
 const profile = () => L.profileFor(settings());
-const live = () => S.dev.live || {};
+// The board's live reading. With the moisture sensor unplugged it still sends a number (about 0%),
+// so drop it then: the pet shouldn't look thirsty and the meter shouldn't say 0%.
+const sensorGone = () => { const l = S.dev.live; return !!(l && l.sensorOk === false); };
+const live = () => { const l = S.dev.live || {}; return l.sensorOk === false ? { ...l, m: null } : l; };
 const care = () => S.dev.care || {};
 const online = () => { const l = live(); return l.ts && Date.now() - l.ts < L.OFFLINE_MS; };
 const notePending = () => { const ns = S.dev.noteState, n = S.dev.notes; return !!(ns && ns.pending && n && n[ns.pending] && !n[ns.pending].shown); };
@@ -154,7 +159,7 @@ function frame() {
   const run = S.dev.water && S.dev.water.run;
   const m = typeof l.m === 'number' ? Math.round(l.m) : null;
   const name = (st.petName || 'Sprout').slice(0, 12);
-  const label = S.edit ? 'DECORATING' : !S.gotData ? 'CONNECTING...' : run ? 'WATERING ' + (run.m ?? m) + '%' : !online() ? name + ' - OFFLINE' : `${name} ${m}%`;
+  const label = S.edit ? 'DECORATING' : !S.gotData ? 'CONNECTING...' : run ? 'WATERING ' + (run.m ?? m) + '%' : !online() ? name + ' - OFFLINE' : sensorGone() ? name + ' - CHECK SENSOR' : m === null ? name + ' ...' : `${name} ${m}%`;
   const ctx = $('#room').getContext('2d');
   S.order = R.draw(ctx, { scene, mood, t0: S.t0, now, bubble: b && b.icon,
     meter: { m: run ? run.m : m, min: p.min, max: p.max, target: p.target, offline: !online() }, label,
@@ -172,6 +177,7 @@ function statusLine() {
   if (S.conn === 'offline') t = 'No connection to the cloud, retrying...';
   else if (S.gotData && !l.ts) t = 'Waiting for the plant to check in';
   else if (S.gotData && !online()) t = 'Plant last seen ' + L.fmtAgo(Date.now() - l.ts);
+  else if (sensorGone()) t = 'The moisture sensor looks unplugged';
   if (t !== lastStatus) { lastStatus = t; const el = $('#status'); el.textContent = t; el.hidden = !t; }
 }
 function say(text, ms = 5000) { const el = $('#say'); el.textContent = text; el.hidden = false; clearTimeout(say.t); say.t = setTimeout(() => el.hidden = true, ms); }
@@ -386,42 +392,42 @@ function closeSheet() { $('#sheet').hidden = true; $('#sheet-back').hidden = tru
 
 SHEETS.care = body => {
   const wrap = h('div');
-  body.append(h('h2', { text: `${settings().petName || 'Sprout'}'s care` }), wrap);
+  put(body, h('h2', { text: `${settings().petName || 'Sprout'}'s care` }), wrap);
   const draw = () => {
     const p = profile(), l = live(), c = care(), run = S.dev.water && S.dev.water.run, ack = S.dev.water && S.dev.water.ack;
     const m = typeof l.m === 'number' ? Math.round(l.m) : null;
     wrap.innerHTML = '';
-    wrap.append(
+    put(wrap, 
       h('div', { class: 'row' }, h('div', { class: 'big', text: m === null ? '--' : m + '%' }),
-        h('div', { class: 'grow' }, h('b', { text: L.soilWord(m, p) }), h('div', { class: 'muted', text: l.ts ? 'Checked ' + L.fmtAgo(Date.now() - l.ts) : 'No reading yet' }))),
+        h('div', { class: 'grow' }, h('b', { text: sensorGone() ? 'Check the sensor' : L.soilWord(m, p) }), h('div', { class: 'muted', text: sensorGone() ? 'The moisture sensor on port 1 looks unplugged. Push it back into its socket.' : l.ts ? 'Checked ' + L.fmtAgo(Date.now() - l.ts) : 'No reading yet' }))),
       bar(m, p),
       h('p', { class: 'muted', text: `Happy between ${p.min}% and ${p.max}%. Watering stops at ${p.target}%.` }),
     );
     const ch = h('canvas', { class: 'chart', width: 600, height: 260 });
-    wrap.append(h('h3', { text: 'Last 7 days' }), ch); chart(ch, p);
+    put(wrap, h('h3', { text: 'Last 7 days' }), ch); chart(ch, p);
     const tips = tipsFor(L.portList(l, settings())[0]);
-    if (tips.length) wrap.append(h('h3', { text: 'Care tips' }), tipList(tips));
+    if (tips.length) put(wrap, h('h3', { text: 'Care tips' }), tipList(tips));
 
     const pumpCard = h('div', { class: 'card' }, h('b', { text: 'Water from here' }));
     if (l.pump === 'none' && !run) {
-      pumpCard.append(h('p', { class: 'muted', text: 'No pump is fitted, so watering is by hand. Tap the button below after a drink so the pet knows.' }));
+      put(pumpCard, h('p', { class: 'muted', text: 'No pump is fitted, so watering is by hand. Tap the button below after a drink so the pet knows.' }));
     } else if (run) {
-      pumpCard.append(h('p', { text: `${run.state === 'soaking' ? 'Letting it soak in' : 'Pumping'}... soil ${run.m}% (target ${p.target}%), pumped ${(run.pumpMs / 1000).toFixed(0)} of ${p.maxSecs} s` }),
+      put(pumpCard, h('p', { text: `${run.state === 'soaking' ? 'Letting it soak in' : 'Pumping'}... soil ${run.m}% (target ${p.target}%), pumped ${(run.pumpMs / 1000).toFixed(0)} of ${p.maxSecs} s` }),
         h('button', { class: 'btn red', text: 'Stop watering', onclick: () => write(`${P}/water/stop`, run.n) }));
     } else {
-      pumpCard.append(h('p', { class: 'muted', text: `Gives short sips and checks the soil between them. Stops at ${p.target}% or after ${p.maxSecs} s of pumping, whichever comes first.` }));
+      put(pumpCard, h('p', { class: 'muted', text: `Gives short sips and checks the soil between them. Stops at ${p.target}% or after ${p.maxSecs} s of pumping, whichever comes first.` }));
       const btn = h('button', { class: 'btn primary', text: 'Water now', onclick: () => waterNow(btn) });
-      if (!online()) { btn.disabled = true; pumpCard.append(h('p', { class: 'muted', text: 'The plant is offline right now.' })); }
-      pumpCard.append(btn);
-      if (S.lastReqN) pumpCard.append(h('p', { class: 'muted', text: 'Sent. Waiting for the plant to start...' }));
+      if (!online()) { btn.disabled = true; put(pumpCard, h('p', { class: 'muted', text: 'The plant is offline right now.' })); }
+      put(pumpCard, btn);
+      if (S.lastReqN) put(pumpCard, h('p', { class: 'muted', text: 'Sent. Waiting for the plant to start...' }));
     }
-    if (ack && ack.at) pumpCard.append(h('p', { class: 'muted', text: `Last time (${L.fmtAgo(Date.now() - ack.at)}): ${L.RESULT_TEXT[ack.result] || ack.result}` + (ack.pumpMs ? `. Pumped ${(ack.pumpMs / 1000).toFixed(0)} s, soil ${ack.m0}% to ${ack.m1}%.` : '.') }));
-    wrap.append(pumpCard);
-    wrap.append(h('button', { class: 'btn small', text: 'I watered it by hand', onclick: () => { write(`${P}/care/watered`, TIMESTAMP); toast('Noted, thank you!'); } }));
+    if (ack && ack.at) put(pumpCard, h('p', { class: 'muted', text: `Last time (${L.fmtAgo(Date.now() - ack.at)}): ${L.RESULT_TEXT[ack.result] || ack.result}` + (ack.pumpMs ? `. Pumped ${(ack.pumpMs / 1000).toFixed(0)} s, soil ${ack.m0}% to ${ack.m1}%.` : '.') }));
+    put(wrap, pumpCard);
+    put(wrap, h('button', { class: 'btn small', text: 'I watered it by hand', onclick: () => { write(`${P}/care/watered`, TIMESTAMP); toast('Noted, thank you!'); } }));
 
     const others = L.portList(l, settings()).filter(x => !x.main);
     if (others.length) {
-      wrap.append(h('h3', { text: 'Other plants' }), h('ul', { class: 'list' }, others.map(x => h('li', { class: 'pick', onclick: () => openSheet('port', x.key) },
+      put(wrap, h('h3', { text: 'Other plants' }), h('ul', { class: 'list' }, others.map(x => h('li', { class: 'pick', onclick: () => openSheet('port', x.key) },
         h('div', { class: 'grow' }, h('b', { text: x.name }), ' ',
           h('span', { class: 'muted', text: x.on ? L.soilWord(x.m, x.profile) : l.adc === false ? 'the board can\'t see its extra ports' : 'nothing plugged in' }),
           x.on && tipsFor(x).some(t => t.level === 'warn') ? h('span', { class: 'tag due', text: 'tip' }) : null,
@@ -433,7 +439,7 @@ SHEETS.care = body => {
       const td = L.sunToday(l, Date.now()), need = LIGHT_HOURS[p.light] || LIGHT_HOURS.medium;
       const stat = (v, label) => h('div', { class: 'sunstat' }, h('b', { text: L.fmtMins(v) }), h('span', { class: 'muted', text: label }));
       const sc = h('canvas', { class: 'chart', width: 600, height: 220 });
-      wrap.append(h('h3', { text: 'Sunlight' }), h('div', { class: 'row' }, stat(td.sun, 'direct sun today'), stat(td.lit, 'daylight today')),
+      put(wrap, h('h3', { text: 'Sunlight' }), h('div', { class: 'row' }, stat(td.sun, 'direct sun today'), stat(td.lit, 'daylight today')),
         h('p', { class: 'muted', text: `${L.sunVerdict(p, td, new Date().getHours())}. ${p.name} likes ${LIGHT_WORDS[p.light].toLowerCase()}, ` +
           (need.sun ? `about ${need.sun} h of sun a day.` : `about ${need.lit} h of daylight.`) + ` Light right now: ${l.light ?? '-'}%.` }),
         sc);
@@ -443,12 +449,12 @@ SHEETS.care = body => {
     const job = (label, key, kind, when, extra) => h('li', {}, h('div', { class: 'grow' }, h('b', { text: label }), ' ',
       when === null ? h('span', { class: 'muted', text: extra || 'not needed now' }) : dueKinds.has(kind) ? h('span', { class: 'tag due', text: 'due' }) : h('span', { class: 'muted', text: 'next ' + fmtDate(when) })),
       when === null ? null : h('button', { class: 'btn small', text: 'Done', onclick: () => { write(`${P}/care/${key}`, TIMESTAMP); toast('Nice! ' + label + ' done.'); } }));
-    wrap.append(h('h3', { text: 'Care jobs' }), h('ul', { class: 'list' },
+    put(wrap, h('h3', { text: 'Care jobs' }), h('ul', { class: 'list' },
       job('Plant food', 'fed', 'feed', next.feed, 'resting for winter'),
       job('Turn the pot', 'rotated', 'light', next.rotate, 'best left still'),
       job('Bigger pot', 'repotted', 'repot', next.repot)));
-    if (!l.hasLight) wrap.append(h('p', { class: 'muted', text: `Light: ${LIGHT_WORDS[p.light]}.` }));
-    wrap.append(h('p', { class: 'muted', text: p.tip }),
+    if (!l.hasLight) put(wrap, h('p', { class: 'muted', text: `Light: ${LIGHT_WORDS[p.light]}.` }));
+    put(wrap, h('p', { class: 'muted', text: p.tip }),
       h('p', {}, h('button', { class: 'btn', text: `${careGuide(settings().plant).name.split(' (')[0]} care guide`, onclick: () => openSheet('guide', settings().plant) })));
   };
   draw();
@@ -506,24 +512,24 @@ async function waterNow(btn) {
 // One of the other plants (ports 2-5).
 SHEETS.port = (body, key) => {
   const wrap = h('div');
-  body.append(wrap);
+  put(body, wrap);
   const draw = () => {
     const x = L.portList(live(), settings()).find(q => q.key === key);
     wrap.innerHTML = '';
-    if (!x) { wrap.append(h('p', { text: 'This port is not on the board any more.' })); return; }
+    if (!x) { put(wrap, h('p', { text: 'This port is not on the board any more.' })); return; }
     const p = x.profile;
-    wrap.append(h('h2', { text: x.name }),
+    put(wrap, h('h2', { text: x.name }),
       h('div', { class: 'row' }, h('div', { class: 'big', text: x.on ? x.m + '%' : '--' }),
         h('div', { class: 'grow' }, h('b', { text: x.on ? L.soilWord(x.m, p) : 'Nothing plugged in' }),
           h('div', { class: 'muted', text: `Port ${x.n} on the case` + (x.plant ? ` · ${p.name}` : '') }))),
       x.on ? bar(x.m, p, true) : h('p', { class: 'muted', text: `Plug a moisture sensor into port ${x.n} and it shows up here within a couple of minutes.` }),
       h('p', { class: 'muted', text: x.plant ? `Happy between ${p.min}% and ${p.max}%. ${p.tip}` : 'Pick which plant this is, so the app knows when it is thirsty.' }));
     const ch = h('canvas', { class: 'chart', width: 600, height: 260 });
-    wrap.append(h('h3', { text: 'Last 7 days' }), ch); chart(ch, p, 'm' + x.n);
+    put(wrap, h('h3', { text: 'Last 7 days' }), ch); chart(ch, p, 'm' + x.n);
     const tips = x.on ? tipsFor(x) : [];
-    if (tips.length) wrap.append(h('h3', { text: 'Care tips' }), tipList(tips));
-    if (live().hasLight && !x.byBox) wrap.append(h('p', { class: 'muted', text: 'Sun tips are off for this plant because it does not sit by the case. Turn them on in Sensor ports if it does.' }));
-    wrap.append(h('p', { class: 'row' },
+    if (tips.length) put(wrap, h('h3', { text: 'Care tips' }), tipList(tips));
+    if (live().hasLight && !x.byBox) put(wrap, h('p', { class: 'muted', text: 'Sun tips are off for this plant because it does not sit by the case. Turn them on in Sensor ports if it does.' }));
+    put(wrap, h('p', { class: 'row' },
       x.plant ? h('button', { class: 'btn', text: 'Care guide', onclick: () => openSheet('guide', x.plant) }) : null,
       h('button', { class: 'btn small', text: 'Rename or change plant', onclick: () => openSheet('ports') })));
   };
@@ -535,12 +541,19 @@ SHEETS.port = (body, key) => {
 SHEETS.ports = body => {
   const s = settings(), list = L.portList(live(), s), cur = s.ports || {}, fields = {};
   let mainPick = null;
-  body.append(h('h2', { text: 'Sensor ports' }),
+  put(body, h('h2', { text: 'Sensor ports' }),
     h('p', { class: 'muted', text: 'Each moisture sensor plugs into a numbered port on the case. Port 1 is the pet\'s own plant.' }));
   const ul = h('ul', { class: 'list' });
   for (const x of list) {
     const state = h('span', { class: 'muted', text: x.on ? ` · ${x.m}% now` : ' · nothing plugged in' });
-    const plantPick = (val, first) => { const sel = h('select', {}, first ? h('option', { value: '', text: first }) : null, ...PLANTS.filter(q => q.key !== 'custom' || !first).map(q => h('option', { value: q.key, text: q.name }))); sel.value = val; return sel; };
+    const plantPick = (val, first) => {
+      const opt = q => h('option', { value: q.key, text: q.name }), list = PLANTS.filter(q => q.key !== 'custom');
+      const sel = h('select', {}, first ? h('option', { value: '', text: first }) : null,
+        h('optgroup', { label: 'Indoor plants' }, list.filter(q => whereOf(q.key).main === 'in').map(opt)),
+        h('optgroup', { label: 'Outdoor plants' }, list.filter(q => whereOf(q.key).main === 'out').map(opt)),
+        first ? null : opt(plantByKey('custom')));
+      sel.value = val; return sel;
+    };
     if (x.main) {
       mainPick = plantPick(plantByKey(s.plant).key, null);
       ul.append(h('li', { style: 'display:block' }, h('b', { text: `Port 1: ${x.name}` }), state, h('div', { class: 'muted', text: 'The pet\'s own plant, and the one the pump waters.' }), mainPick));
@@ -553,7 +566,7 @@ SHEETS.ports = body => {
     ul.append(h('li', { style: 'display:block' }, h('b', { text: `Port ${x.n}` }), state, name, pick,
       h('label', { class: 'muted', style: 'display:flex;gap:8px;align-items:center;margin-top:6px' }, byBox, 'Sits right by the case (use its sun reading)')));
   }
-  body.append(ul, h('p', {}, h('button', { class: 'btn primary', text: 'Save', onclick: async () => {
+  put(body, ul, h('p', {}, h('button', { class: 'btn primary', text: 'Save', onclick: async () => {
     const ports = {};
     for (const [k, f] of Object.entries(fields)) {
       const nm = f.name.value.trim().slice(0, 16), pl = f.pick.value;
@@ -574,47 +587,79 @@ SHEETS.guide = (body, key) => {
   const g = careGuide(key);
   const hrs = v => v >= 1 ? `${v} h` : v > 0 ? `${Math.round(v * 60)} min` : 'none';
   const sec = (title, text) => [h('h3', { text: title }), h('p', { text })];
-  body.append(h('h2', { text: g.name }),
+  put(body, h('h2', { text: g.name }),
+    g.key === 'custom' ? null : h('p', { class: 'tags' }, h('span', { class: 'tag where' + (g.isOut ? ' out' : ''), text: g.whereWord }), g.petSafe ? h('span', { class: 'tag safe', text: 'Pet safe' }) : null),
     h('div', { class: 'row' },
       h('div', { class: 'sunstat' }, h('b', { text: `${g.min}-${g.max}%` }), h('span', { class: 'muted', text: 'happy soil moisture' })),
       h('div', { class: 'sunstat' }, h('b', { text: g.sunMin ? `${hrs(g.sunMin)}+` : `up to ${hrs(g.sunMax)}` }), h('span', { class: 'muted', text: 'direct sun a day' }))),
+    g.key === 'custom' ? null : sec('Indoors or outdoors', g.inout + (g.isOut ? ' ' + SENSOR_OUTSIDE : '')),
     ...sec('Watering', g.water),
     ...sec('Light and sun', `${g.light} About ${g.litHours} h of daylight a day, and ${g.sunMin ? `at least ${hrs(g.sunMin)}` : `no more than ${hrs(g.sunMax)}`} of direct sun.`),
     ...sec('Repotting', g.repot),
     ...sec('Plant food', g.feed),
     ...sec('Air and temperature', g.air),
     ...sec('Pets', g.pets));
-  if (g.signs && g.signs.length) body.append(h('h3', { text: 'If you see...' }), h('ul', { class: 'list' }, g.signs.map(([sign, fix]) => h('li', { style: 'display:block' }, h('b', { text: sign + ': ' }), fix))));
-  body.append(...sec('After repotting', AFTER_REPOT),
+  if (g.signs && g.signs.length) put(body, h('h3', { text: 'If you see...' }), h('ul', { class: 'list' }, g.signs.map(([sign, fix]) => h('li', { style: 'display:block' }, h('b', { text: sign + ': ' }), fix))));
+  put(body, ...sec('After repotting', AFTER_REPOT),
     ...sec('Where the sensor goes', 'Push it in up to the line on the sensor, halfway between the stem and the edge of the pot, where most roots are. Keep the electronics at the top dry. Moving it changes the reading a little, so leave it in one place.'),
     h('p', { class: 'muted', text: 'General guidance for the plant. Every home is different, so go by how the plant looks too.' }));
 };
 // Browse every plant's care guide.
-SHEETS.guides = body => {
-  const q = h('input', { type: 'search', placeholder: 'Search plants' }), ul = h('ul', { class: 'list' });
-  const fill = () => { ul.innerHTML = ''; for (const pl of PLANTS.filter(x => x.key !== 'custom' && x.name.toLowerCase().includes(q.value.toLowerCase())))
-    ul.append(h('li', { class: 'pick', onclick: () => openSheet('guide', pl.key) }, h('div', { class: 'grow' }, h('b', { text: pl.name }), h('div', { class: 'muted', text: LIGHT_WORDS[pl.light] })), '›')); };
-  q.oninput = fill; fill();
-  body.append(h('h2', { text: 'Care guides' }), q, ul);
+SHEETS.guides = (body, tab) => {
+  put(body, h('h2', { text: 'Care guides' }),
+    plantBrowser({ tab: tab || 'in', onPick: pl => openSheet('guide', pl.key) }));
 };
+// A plant list with Indoor / Outdoor / All tabs and a search box. Searching looks through every plant.
+const TAB_NOTE = {
+  in: 'Plants that do best inside. Tap one for its care guide.',
+  out: 'Plants that do best outside, in pots or the garden. ' + SENSOR_OUTSIDE,
+  all: 'Every plant in the app, A to Z.',
+};
+function plantBrowser({ tab = 'in', cur = null, withCustom = false, numbers = false, onPick }) {
+  const q = h('input', { type: 'search', placeholder: 'Search all plants' }), ul = h('ul', { class: 'list' });
+  const tabs = h('div', { class: 'tabs' }), note = h('p', { class: 'muted' });
+  const fill = () => {
+    const term = q.value.trim().toLowerCase();
+    tabs.innerHTML = '';
+    for (const [k, label] of [['in', 'Indoor'], ['out', 'Outdoor'], ['all', 'All']])
+      tabs.append(h('button', { class: k === tab && !term ? 'on' : '', text: label, onclick: () => { tab = k; q.value = ''; fill(); } }));
+    note.textContent = term ? 'Searching every plant.' : TAB_NOTE[tab];
+    let list = PLANTS.filter(x => x.key !== 'custom' && (term ? x.name.toLowerCase().includes(term) : tab === 'all' || whereOf(x.key)[tab]));
+    if (tab === 'all' || term) list = list.slice().sort((a, b) => a.name.localeCompare(b.name));
+    else list = list.filter(x => whereOf(x.key).main === tab).concat(list.filter(x => whereOf(x.key).main !== tab));   // plants that do best here first
+    if (withCustom) list.push(plantByKey('custom'));
+    ul.innerHTML = '';
+    for (const pl of list) {
+      const w = whereOf(pl.key), other = pl.key !== 'custom' && (tab === 'all' || term || pl.both);
+      ul.append(h('li', { class: 'pick' + (pl.key === cur ? ' on' : ''), onclick: () => onPick(pl) },
+        h('div', { class: 'grow' }, h('b', { text: pl.name }), ' ',
+          other ? h('span', { class: 'tag where' + (w.main === 'out' ? ' out' : ''), text: pl.both ? 'In or out' : w.main === 'out' ? 'Outdoor' : 'Indoor' }) : null, ' ',
+          pl.key !== 'custom' && petSafe(pl.key) ? h('span', { class: 'tag safe', text: 'Pet safe' }) : null,
+          h('div', { class: 'muted', text: LIGHT_WORDS[pl.light] + (numbers ? `. Happy at ${pl.min}-${pl.max}%.` : '') })), '›'));
+    }
+    if (!list.length) ul.append(h('li', {}, h('span', { class: 'muted', text: 'No plant by that name yet. Pick "Something else" and set your own numbers.' })));
+  };
+  q.oninput = fill; fill();
+  return h('div', {}, tabs, q, note, ul);
+}
 
 SHEETS.notes = body => {
   const d = S.dev, st = settings(), notes = d.notes || {};
-  body.append(h('h2', { text: 'Love notes' }));
+  put(body, h('h2', { text: 'Love notes' }));
   if (writer()) {
-    body.append(h('p', { class: 'muted', text: 'Writer mode is on for this phone, so opening notes here never uses them up.' }),
+    put(body, h('p', { class: 'muted', text: 'Writer mode is on for this phone, so opening notes here never uses them up.' }),
       h('button', { class: 'btn primary', text: 'Write and manage notes', onclick: () => openSheet('writer') }));
   } else if (notePending()) {
     const k = d.noteState.pending, n = notes[k];
-    body.append(noteCard(n, st));
+    put(body, noteCard(n, st));
     db.update(`${P}`, { [`notes/${k}/shown`]: TIMESTAMP, noteState: { ...d.noteState, pending: null, last: Date.now() } }).catch(() => {});
     S.blushUntil = Date.now() + 7000; S.heartUntil = Date.now() + 7000;
   } else {
-    body.append(h('p', { text: 'No new note right now. Check back tomorrow.' }));
+    put(body, h('p', { text: 'No new note right now. Check back tomorrow.' }));
   }
   const read = Object.entries(notes).filter(([, n]) => n.shown).sort((a, b) => b[1].shown - a[1].shown);
   if (read.length) {
-    body.append(h('h3', { text: 'Read again' }), h('ul', { class: 'list' }, read.map(([, n]) =>
+    put(body, h('h3', { text: 'Read again' }), h('ul', { class: 'list' }, read.map(([, n]) =>
       h('li', { class: 'pick', onclick: () => { const b = $('#sheet-body'); b.innerHTML = ''; b.append(h('h2', { text: 'Love note' }), noteCard(n, st), h('p', {}, h('button', { class: 'btn small', text: 'Back', onclick: () => openSheet('notes') }))); } },
         h('div', { class: 'grow' }, n.text.length > 60 ? n.text.slice(0, 60) + '...' : n.text), h('span', { class: 'muted', text: fmtDate(n.shown) })))));
   }
@@ -625,7 +670,7 @@ SHEETS.writer = body => {
   const notes = S.dev.notes || {}, st = settings();
   const ta = h('textarea', { placeholder: 'Write something sweet...' , maxlength: 500 });
   const date = h('input', { type: 'date' });
-  body.append(h('h2', { text: 'Write love notes' }),
+  put(body, h('h2', { text: 'Write love notes' }),
     h('p', { class: 'muted', text: 'She gets one new note at a time, picked at random, with a red dot on the envelope. A note with a date waits for that day.' }),
     ta, h('label', { class: 'f', text: 'Show on a certain day (optional)' }), date,
     h('p', {}, h('button', { class: 'btn primary', text: 'Add note', onclick: async () => {
@@ -636,7 +681,7 @@ SHEETS.writer = body => {
     seg([['1', '1 day'], ['2', '2 days'], ['3', '3 days'], ['7', 'week']], String(st.noteEvery || 1), v => saveSettings({ noteEvery: +v })));
   const list = Object.entries(notes).sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
   const waiting = list.filter(([, n]) => !n.shown).length;
-  body.append(h('h3', { text: `Your notes (${waiting} waiting, ${list.length - waiting} read)` }),
+  put(body, h('h3', { text: `Your notes (${waiting} waiting, ${list.length - waiting} read)` }),
     h('ul', { class: 'list' }, list.map(([k, n]) => h('li', {},
       h('div', { class: 'grow' }, n.text, h('div', { class: 'muted', text: n.shown ? 'Read ' + fmtDate(n.shown) : n.showOn ? 'Waiting for ' + n.showOn : 'Waiting' })),
       h('button', { class: 'btn small', text: 'Delete', onclick: async () => { if (confirm('Delete this note?')) { await db.remove(`${P}/notes/${k}`); openSheet('writer'); } } })))));
@@ -653,9 +698,9 @@ SHEETS.decor = (body, tab) => {
   if (fresh.size) write(`${P}/home/newItems`, null, true);
   const cats = CAT.cats;
   tab = tab || (fresh.size ? CAT.items.get([...fresh][0]).cat : cats[0]?.id);
-  body.append(h('h2', { text: 'Add to your home' }));
+  put(body, h('h2', { text: 'Add to your home' }));
   const tabs = h('div', { class: 'tabs' }, cats.map(c => h('button', { class: c.id === tab ? 'on' : '', text: c.name, onclick: () => openSheet('decor', c.id) })));
-  body.append(tabs);
+  put(body, tabs);
   const grid = h('div', { class: 'grid' });
   const list = [...CAT.items.values()].filter(it => it.cat === tab);
   list.sort((a, b) => D.isUnlocked(b, un) - D.isUnlocked(a, un));
@@ -668,9 +713,9 @@ SHEETS.decor = (body, tab) => {
     } }, h('img', { src: 'art/' + it.file, alt: '' }), h('span', { text: it.name }), open ? null : h('small', { text: HD.unlockLabel(it.unlock) }));
     grid.append(cell);
   }
-  body.append(grid);
-  if (tab === 'cert') body.append(h('p', { class: 'muted', text: 'Certificate frames show a photo of a real certificate. Add the photos in Menu, Certificates.' }));
-  body.append(h('p', {}, h('button', { class: 'btn small', text: 'Put back the starting room', onclick: async () => {
+  put(body, grid);
+  if (tab === 'cert') put(body, h('p', { class: 'muted', text: 'Certificate frames show a photo of a real certificate. Add the photos in Menu, Certificates.' }));
+  put(body, h('p', {}, h('button', { class: 'btn small', text: 'Put back the starting room', onclick: async () => {
     if (!confirm('Clear the room and put back the starting furniture?')) return;
     S.edit = startPlaced(); S.sel = null;
     await write(`${P}/home/placed`, S.edit); closeSheet(); decorBar();
@@ -703,15 +748,15 @@ SHEETS.certpick = (body, arg) => {
   const certs = Object.entries(S.dev.certs || {}).sort((a, b) => (a[1].added || 0) - (b[1].added || 0));
   const key = arg && typeof arg === 'object' ? arg.key : null, pl = key ? placedFrame(key) : null;
   const itemId = key ? pl && pl.item : arg, it = CAT.items.get(itemId), n = certs.length;
-  if (!it) { body.append(h('h2', { text: 'Certificate' }), h('p', { text: 'That frame is gone.' })); return; }
+  if (!it) { put(body, h('h2', { text: 'Certificate' }), h('p', { text: 'That frame is gone.' })); return; }
   const live = () => { if (Object.keys(S.dev.certs || {}).length !== n) openSheet('certpick', arg); };
-  body.append(h('h2', { text: key ? 'Which certificate goes in this frame?' : 'Which certificate?' }),
+  put(body, h('h2', { text: key ? 'Which certificate goes in this frame?' : 'Which certificate?' }),
     h('p', { class: 'muted', text: `It goes in the ${it.name.toLowerCase()}. You can change it later.` }));
   if (!certs.length) {
-    body.append(h('p', { text: 'There are no certificate photos yet.' }), h('button', { class: 'btn primary', text: 'Add a certificate photo', onclick: () => openSheet('certs', arg) }));
+    put(body, h('p', { text: 'There are no certificate photos yet.' }), h('button', { class: 'btn primary', text: 'Add a certificate photo', onclick: () => openSheet('certs', arg) }));
     return live;
   }
-  body.append(h('div', { class: 'grid' }, certs.map(([id, c]) => h('button', { class: 'item cert' + (pl && pl.cert === id ? ' on' : ''), onclick: () => key ? setFrameCert(key, id) : addItem(itemId, id) },
+  put(body, h('div', { class: 'grid' }, certs.map(([id, c]) => h('button', { class: 'item cert' + (pl && pl.cert === id ? ' on' : ''), onclick: () => key ? setFrameCert(key, id) : addItem(itemId, id) },
     framed(itemId, id), h('span', { text: c.title || 'Certificate' })))),
     h('p', {}, h('button', { class: 'btn small', text: 'Add another photo', onclick: () => openSheet('certs', arg) })));
   return live;
@@ -719,9 +764,9 @@ SHEETS.certpick = (body, arg) => {
 
 SHEETS.certview = (body, id) => {
   const c = (S.dev.certs || {})[id];
-  if (!c) { body.append(h('h2', { text: 'Certificate' }), h('p', { text: 'This photo was removed.' })); return; }
+  if (!c) { put(body, h('h2', { text: 'Certificate' }), h('p', { text: 'This photo was removed.' })); return; }
   const img = h('img', { class: 'cert', alt: c.title || 'Certificate', src: c.thumb });
-  body.append(h('h2', { text: c.title || 'Certificate' }), img);
+  put(body, h('h2', { text: c.title || 'Certificate' }), img);
   certImage(id).then(src => { if (src) img.src = src; }).catch(() => {});
 };
 
@@ -743,11 +788,11 @@ SHEETS.certs = (body, backTo) => {
       if (backTo && (S.edit || typeof backTo === 'object')) openSheet('certpick', backTo); else openSheet('certs');
     } catch (e) { toast('Could not save: ' + e.message); btn.disabled = false; btn.textContent = 'Add certificate'; }
   } });
-  body.append(h('h2', { text: 'Certificates' }),
+  put(body, h('h2', { text: 'Certificates' }),
     h('p', { class: 'muted', text: 'Take a clear photo of a certificate or diploma. It is shrunk to a small copy and kept with this plant only, never on the website. Then hang it in a certificate frame while decorating, and tap the frame to see it big.' }),
     h('label', { class: 'f', text: 'Caption under the frame' }), title,
     h('label', { class: 'f', text: 'Photo' }), file, h('p', {}, btn));
-  if (certs.length) body.append(h('h3', { text: 'Saved' }), h('ul', { class: 'list' }, certs.map(([id, c]) => h('li', {},
+  if (certs.length) put(body, h('h3', { text: 'Saved' }), h('ul', { class: 'list' }, certs.map(([id, c]) => h('li', {},
     h('img', { class: 'thumb', src: c.thumb, alt: '', onclick: () => openSheet('certview', id) }), h('div', { class: 'grow' }, h('b', { text: c.title || 'Certificate' })),
     h('button', { class: 'btn small', text: 'Delete', onclick: async () => {
       if (!confirm('Delete this certificate photo? Frames that show it will be emptied.')) return;
@@ -762,7 +807,7 @@ SHEETS.certs = (body, backTo) => {
 SHEETS.holiday = (body, hd) => {
   const h0 = hd.holiday, her = settings().herName;
   const got = [...CAT.items.values()].filter(it => it.unlock === hd.key).map(it => it.name.toLowerCase());
-  body.append(h('h2', { text: h0.greet + (her ? ' ' + her + '!' : '') }),
+  put(body, h('h2', { text: h0.greet + (her ? ' ' + her + '!' : '') }),
     h('p', { text: hd.eve ? `${hd.name} starts tonight.` : `It's ${hd.name}.` }),
     h('p', { text: h0.home }),
     got.length ? h('p', { class: 'muted', text: 'New in your decor: ' + got.join(', ') + '.' }) : null,
@@ -774,11 +819,11 @@ SHEETS.menu = body => {
   const item = (label, sub, go) => h('li', { class: 'pick', onclick: go }, h('div', { class: 'grow' }, h('b', { text: label }), h('div', { class: 'muted', text: sub })), '›');
   const p = profile(), ports = L.portList(live(), settings());
   let taps = 0;
-  body.append(h('h2', { text: 'Menu' }), h('ul', { class: 'list' },
+  put(body, h('h2', { text: 'Menu' }), h('ul', { class: 'list' },
     item('Choose plant', p.name, () => openSheet('plants')),
     item('Watering and care settings', `Water to ${p.target}%, max ${p.maxSecs} s`, () => openSheet('plantset')),
     ports.length > 1 ? item('Sensor ports', `${ports.filter(x => x.on).length} of ${ports.length} have a sensor plugged in`, () => openSheet('ports')) : null,
-    item('Care guides', 'Watering, light, repotting and more for each plant', () => openSheet('guides')),
+    item('Care guides', 'Indoor and outdoor plants: watering, light, pets and more', () => openSheet('guides')),
     item('Names', `${settings().petName || 'Sprout'}`, () => openSheet('names')),
     item('Certificates', 'Photos for the certificate frames', () => openSheet('certs')),
     item('Phone alerts', 'Get a ping when the plant needs you', () => openSheet('alerts')),
@@ -789,18 +834,11 @@ SHEETS.menu = body => {
 };
 
 SHEETS.plants = body => {
-  const cur = settings().plant;
-  const q = h('input', { type: 'search', placeholder: 'Search plants' });
-  const ul = h('ul', { class: 'list' });
-  const fill = () => {
-    ul.innerHTML = '';
-    for (const pl of PLANTS.filter(x => x.name.toLowerCase().includes(q.value.toLowerCase())))
-      ul.append(h('li', { class: 'pick' + (pl.key === cur ? ' on' : ''), onclick: async () => {
-        if (await saveSettings({ plant: pl.key, custom: null, target: null, maxSecs: settings().maxSecs ?? null })) { toast(pl.name + ' picked'); closeSheet(); }
-      } }, h('div', { class: 'grow' }, h('b', { text: pl.name }), h('div', { class: 'muted', text: `${LIGHT_WORDS[pl.light]}. Happy at ${pl.min}-${pl.max}%.` }))));
-  };
-  q.oninput = fill; fill();
-  body.append(h('h2', { text: 'Which plant is it?' }), q, ul);
+  const cur = settings().plant, w = whereOf(cur);
+  put(body, h('h2', { text: 'Which plant is it?' }),
+    plantBrowser({ tab: cur === 'custom' ? 'all' : w.main, cur, withCustom: true, numbers: true, onPick: async pl => {
+      if (await saveSettings({ plant: pl.key, custom: null, target: null, maxSecs: settings().maxSecs ?? null })) { toast(pl.name + ' picked'); closeSheet(); }
+    } }));
 };
 
 SHEETS.plantset = body => {
@@ -812,7 +850,7 @@ SHEETS.plantset = body => {
     const r = h('input', { type: 'range', min, max, value: vals[key], oninput: () => { vals[key] = +r.value; out.textContent = r.value + unit; } });
     return [h('label', { class: 'f' }, label + ': ', out), r, help ? h('div', { class: 'muted', text: help }) : null];
   };
-  body.append(h('h2', { text: 'Watering and care' }), h('p', { class: 'muted', text: `Starting values come from ${p.name}.` }),
+  put(body, h('h2', { text: 'Watering and care' }), h('p', { class: 'muted', text: `Starting values come from ${p.name}.` }),
     h('h3', { text: 'Watering' }),
     slider('target', 'Stop watering at', 10, 95, '%', 'The pump stops once the soil reads this.'),
     slider('maxSecs', 'Max watering time', 2, 30, ' s', 'Total pumping time. It always stops here, even if the target is not reached.'),
@@ -838,7 +876,7 @@ SHEETS.plantset = body => {
 SHEETS.names = body => {
   const s = settings();
   const pet = h('input', { value: s.petName || '', maxlength: 12 }), her = h('input', { value: s.herName || '', maxlength: 24 }), from = h('input', { value: s.fromName || '', maxlength: 24 });
-  body.append(h('h2', { text: 'Names' }),
+  put(body, h('h2', { text: 'Names' }),
     h('label', { class: 'f', text: "Pet's name" }), pet,
     h('label', { class: 'f', text: 'Your name (for the morning hello)' }), her,
     h('label', { class: 'f', text: 'Love notes are from' }), from,
@@ -849,7 +887,7 @@ SHEETS.alerts = body => {
   const s = settings(), a = { dry: true, wet: true, care: true, water: true, ...(s.alerts || {}) };
   const topic = s.ntfyTopic || defaultSettings().ntfyTopic;
   const box = (k, label) => { const c = h('input', { type: 'checkbox', style: 'width:auto' }); c.checked = !!a[k]; c.onchange = () => { a[k] = c.checked; saveSettings({ alerts: a, ntfyTopic: topic }); }; return h('label', { class: 'row', style: 'margin:6px 0' }, c, label); };
-  body.append(h('h2', { text: 'Phone alerts' }),
+  put(body, h('h2', { text: 'Phone alerts' }),
     h('p', { text: 'The plant sends free alerts through the ntfy app, even when this app is closed.' }),
     h('ol', {}, h('li', { text: 'Install "ntfy" from the App Store or Google Play.' }),
       h('li', {}, 'Tap + and subscribe to this topic: ', h('b', { text: topic })),
@@ -866,7 +904,7 @@ SHEETS.alerts = body => {
 
 SHEETS.code = body => {
   const link = location.origin + location.pathname + '#d=' + deviceId;
-  body.append(h('h2', { text: 'Plant code' }),
+  put(body, h('h2', { text: 'Plant code' }),
     h('p', { text: 'Open this link on another phone to see the same plant:' }),
     h('div', { class: 'card', style: 'word-break:break-all', text: deviceId === 'demo' ? 'This is the demo plant. Connect a real one below.' : link }),
     deviceId === 'demo' ? null : h('button', { class: 'btn', text: 'Copy link', onclick: () => navigator.clipboard?.writeText(link).then(() => toast('Copied')) }),
@@ -875,7 +913,7 @@ SHEETS.code = body => {
 };
 
 SHEETS.help = body => {
-  body.append(h('h2', { text: 'Help' }),
+  put(body, h('h2', { text: 'Help' }),
     h('h3', { text: 'The numbers look wrong' }),
     h('p', { text: 'Each moisture sensor needs a one-time check: hold it in the air, then stand it in a glass of water, and put the two readings in the plant sketch (DRY_MV and WET_MV in config.h, one pair per port). Readings now: ' +
       L.portList(live(), settings()).map(x => `port ${x.n} ${x.mv ?? (x.main ? live().raw : null) ?? '-'} mV`).join(', ') + '.' }),
@@ -897,7 +935,8 @@ function pairScreen() {
       h('button', { class: 'btn', text: 'Try the demo', onclick: () => { localStorage.setItem('pb.device', 'demo'); location.reload(); } }))));
   document.body.append(box);
   const ctx = $('#room').getContext('2d');
-  R.draw(ctx, { scene: L.sceneFor(new Date()), mood: 'idle', t0: 0, now: Date.now(), meter: {}, label: 'HELLO!', placed: startPlaced(), lamp: 0 });
+  S.scene = L.sceneFor(new Date()); layout();
+  R.draw(ctx, { scene: S.scene, mood: 'idle', t0: 0, now: Date.now(), meter: {}, label: 'HELLO!', placed: startPlaced(), lamp: 0 });
 }
 
 boot().catch(e => { console.error(e); toast('Something went wrong: ' + e.message, 10000); });

@@ -5,6 +5,14 @@
 #define FIREBASE_API_KEY  "AIzaSyDAsaZFCd8Ra5eLEmr90rN0o7J87KUjoCg"
 #define FIREBASE_DB_URL   "https://plant-buddy-2142b-default-rtdb.firebaseio.com"   // no slash at the end
 
+// ---- Home Wi-Fi ----
+// Type her Wi-Fi name and password between the quotes before you flash.
+// Never copy this file to GitHub with them filled in: the repo is public.
+// Left empty, the board opens the "PlantBuddy-Setup" page instead.
+// Backup: hold the BOOT button on the board 5 s to open the setup page anyway.
+#define WIFI_NAME         ""
+#define WIFI_PASSWORD     ""
+
 // Your GitHub Pages address for the app (used to print the pairing link)
 #define APP_URL           "https://thelegendofshmoe-cmd.github.io/PlantBuddy/"
 
@@ -28,7 +36,7 @@
 #define HAS_LIGHT_SENSOR  1   // photocell from 3V3 to D2, with a resistor from D2 to GND (1k is best for sun)
 #define HAS_PUMP          0   // 1 once the pump is wired (it waters the plant on port 1)
 #define HAS_PIR           0   // 1 if a motion sensor is on D10
-#define HAS_WIFI_BTN      1   // 1 if the case has the Wi-Fi button wired to D7
+#define HAS_WIFI_BTN      0   // 1 if the case has the Wi-Fi button wired to D7
 #define PUMP_ACTIVE_HIGH  1   // 1 for a MOSFET or NPN transistor. Many relay boards switch on LOW: set 0 for those.
 #define ADS1115_ADDR   0x48   // ADDR pin to GND (the usual)
 

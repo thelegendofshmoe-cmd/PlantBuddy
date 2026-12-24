@@ -31,10 +31,12 @@ button.btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); 
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { padding: 10px 4px; border-bottom: 1px dashed #d9c39b; display: flex; gap: 8px; align-items: center; }
 .list li.pick { cursor: pointer; }
+.list li > .grow { flex: 1; min-width: 0; }
 .list li.on { background: #e7f2d8; border-radius: 8px; }
 label.f { display: block; margin: 10px 0 4px; font-weight: 700; font-size: 14px; }
 input, textarea, select { font: inherit; width: 100%; padding: 9px 10px; border: 2px solid var(--ink); border-radius: 10px; background: #fff; color: var(--ink); }
 input[type=range] { padding: 0; accent-color: var(--green); }
+input[type=checkbox] { width: auto; flex: none; margin: 0; accent-color: var(--green); }
 textarea { min-height: 90px; resize: vertical; }
 .seg { display: flex; border: 2px solid var(--ink); border-radius: 10px; overflow: hidden; }
 .seg button { flex: 1; font: inherit; font-size: 14px; font-weight: 700; padding: 8px 4px; border: 0; background: #fff8ea; color: var(--ink); cursor: pointer; }
@@ -76,3 +78,10 @@ img.cert { display: block; width: 100%; height: auto; border: 6px solid #b8862f;
 .sunstat b { display: block; font-size: 22px; }
 .list li .progress { margin-top: 6px; height: 10px; }
 .list li select, .list li input { margin-top: 6px; }
+
+/* indoor / outdoor plant lists (1.4) */
+.tag.where { background: #cfe3f3; }
+.tag.where.out { background: #f6d9a8; }
+.tag.safe { background: #cfe8c9; }
+#sheet p.tags { display: flex; gap: 6px; margin: -4px 0 10px; }
+.list li b + .tag, .list li .tag + .tag { margin-left: 2px; }
