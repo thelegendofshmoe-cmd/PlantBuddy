@@ -84,6 +84,11 @@
      29.0,
      32.0
     ]
+   ],
+   "blink": "pet/idle_blink.png",
+   "look": [
+    "pet/idle_look_l.png",
+    "pet/idle_look_r.png"
    ]
   },
   "wiggle": {
@@ -184,6 +189,11 @@
      28.8,
      33.0
     ]
+   ],
+   "blink": "pet/blush_blink.png",
+   "look": [
+    "pet/blush_look_l.png",
+    "pet/blush_look_r.png"
    ]
   },
   "rain": {
@@ -697,5 +707,6 @@
    203
   ],
   "top": 216
- }
+ },
+ "_pet_fx": "blink and look: the same frames with the eyes closed, and with the face slid a little left or right (made by tools/make_pet_fx.py from the drawn frames, which are kept as they were)."
 }

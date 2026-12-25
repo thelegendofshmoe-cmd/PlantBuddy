@@ -7,8 +7,9 @@ import { seedDemo, runDemoDevice } from './demo.js';
 import * as D from './decor.js';
 import * as HD from './holidays.js';
 import { currentWeather, findTown, windowWeather } from './forecast.js';
+import { skyTop } from './weather.js';
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const $ = s => document.querySelector(s);
 const h = (tag, props = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -86,8 +87,15 @@ function layout() {
   const f = Math.min(innerWidth / A[0], innerHeight / A[1]);
   const w = A[0] * f, hh = A[1] * f;
   Object.assign($('#stage').style, { width: w + 'px', height: hh + 'px' });
-  const scene = S.scene || 'day';
-  document.body.style.background = `linear-gradient(${R.art.sky[scene] || '#7cc6ee'} 50%, ${R.art.soil} 50%)`;
+  const scene = S.scene || 'day', top = skyTop(R, scene);
+  document.body.style.background = `linear-gradient(rgb(${top}) 50%, ${R.art.soil} 50%)`;
+  // On a tall phone the room sits at the bottom: the band above it gets real sky, with the weather carried up.
+  const sky = $('#sky'), gap = innerHeight - hh, hs = Math.ceil(gap / f);
+  if (sky && gap >= 1 && R.k) {
+    if (sky.width !== A[0] * R.k || sky.height !== hs * R.k) { sky.width = A[0] * R.k; sky.height = hs * R.k; }
+    Object.assign(sky.style, { width: w + 'px', height: hs * f + 'px', top: (gap - hs * f) + 'px', display: 'block' });
+    R.sky = { canvas: sky, h: hs };
+  } else { if (sky) sky.style.display = 'none'; R.sky = null; }
 }
 
 // ---------- data ----------
@@ -165,6 +173,9 @@ function tipList(tips) {
 
 // ---------- drawing ----------
 function frame() {
+  // 30 frames a second is plenty for the pixel art, and half the work for her phone's battery
+  if (performance.now() - (S.lastFrame || 0) < 30) { requestAnimationFrame(frame); return; }
+  S.lastFrame = performance.now();
   const now = Date.now(), date = new Date(now), p = profile(), l = live(), st = settings();
   let scene = L.sceneFor(date, lastWatered());
   if (scene === 'day' && S.wx && S.wx.rain > 0) scene = 'rain';   // a rainy day outside looks grey inside too
@@ -182,7 +193,7 @@ function frame() {
     meter: { m: run ? run.m : m, min: p.min, max: p.max, target: p.target, offline: !online() }, label,
     badges: [newNote() ? 'notes' : null, newItems().length ? 'decor' : null], pressed: S.pressed,
     placed: placedNow(), sel: S.sel, editing: !!S.edit, thumbs: S.thumbs, certs: S.dev.certs || {}, petScale: petScale(), lamp: R.art.lamp ? R.art.lamp[scene] || 0 : 0,
-    candles: HD.hanukkahCandles(now),
+    candles: HD.hanukkahCandles(now), hopAt: S.hopAt, calm: reducedMotion(),
     weather: windowWeather({ real: S.wx, scene, december: L.isChristmas(date), calm: reducedMotion(), hour: date.getHours() + date.getMinutes() / 60,
       rainEnded: Math.min(...[lastWatered() ? now - lastWatered() - L.RAIN_MS : -1, S.wxRainStop ? now - S.wxRainStop : -1].filter(v => v >= 0), Infinity) }) });
   weatherTick(now);
@@ -234,6 +245,7 @@ function onDown(e) {
   if (it && it.it.kind === 'certificate' && !(hit === 'pet' && it.y < D.PET_BASE))
     return it.cert && (S.dev.certs || {})[it.cert] ? openSheet('certview', it.cert) : openSheet('certpick', { key: it.key });
   if (hit === 'pet') {
+    S.hopAt = Date.now();                       // a happy little bounce
     const b = L.bubbleFor({ notePending: newNote(), due: L.careDue(care(), profile(), Date.now(), live()), mood: S.mood, now: Date.now() });
     if (b) return openSheet(b.open);
     S.wiggleUntil = Date.now() + 1300; S.heartUntil = Date.now() + 2200;

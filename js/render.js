@@ -16,7 +16,7 @@ const FONT = {
 };
 
 import { drawOrder, sizeOf, coverCrop, ROOM, petBox, petScaleOf } from './decor.js';
-import { drawWeather } from './weather.js';
+import { drawWeather, drawRoomLight } from './weather.js';
 
 export class Renderer {
   constructor({ base = 'art/', loadImage, makeCanvas }) {
@@ -26,7 +26,7 @@ export class Renderer {
   async load(art, catalog = null) {
     this.art = art; this.catalog = catalog;
     const files = new Set(Object.values(art.rooms));
-    for (const a of Object.values(art.pet)) files.add(a.file);
+    for (const a of Object.values(art.pet)) { files.add(a.file); if (a.blink) files.add(a.blink); for (const f of a.look || []) files.add(f); }
     for (const b of Object.values(art.bubbles)) files.add(b.file);
     files.add(art.ui.meter.file); files.add(art.ui.badge.file);
     if (art.weather && art.weather.mask) files.add(art.weather.mask);
@@ -204,6 +204,7 @@ export class Renderer {
   draw(ctx, st) {
     const A = this.art, k = this.k, ps = petScaleOf(st.petScale), pb = petBox(A.pet_cell, ps);
     ctx.imageSmoothingEnabled = false;
+    const hop = petHop(st);
     ctx.clearRect(0, 0, this.W, this.H);
     this._blit(ctx, A.rooms[st.scene] || A.rooms.day, 0, 0, A.canvas[0], A.canvas[1]);
     if (st.weather) drawWeather(this, ctx, st, st.weather);   // snow, rain and the window tree, behind everything in the room
@@ -212,20 +213,21 @@ export class Renderer {
     // soft shadows under big furniture standing on the floor, and under the pet
     ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = 'rgb(199,199,199)';
     for (const e of order) {
-      if (e.pet) { this._ellipse(ctx, pb.ax, pb.ay, 17 * ps, 3.2 * Math.min(ps, 1.4)); }
+      if (e.pet) { const sh = 1 - Math.min(0.35, hop / 14); this._ellipse(ctx, pb.ax, pb.ay, 17 * ps * sh, 3.2 * Math.min(ps, 1.4) * sh); }
       else if (e.it.shadow && e.y >= ROOM.floorTop - 4) this._ellipse(ctx, e.x, e.y - 1, e.w * 0.48, 3.5 * Math.min(e.s || 1, 1.4));
     }
     ctx.restore();
 
     let lights = [];
     for (const e of order) {
-      if (e.pet) { this._drawPet(ctx, st, pb); continue; }
+      if (e.pet) { this._drawPet(ctx, st, pb, hop); continue; }
       this._drawItem(ctx, e, st);
       const l0 = e.it.light, src = l0 && [l0[0] * e.w / (e.bw || e.w), l0[1] * e.h / (e.bh || e.h)];
       if (src && ((e.it.candles && st.candles > 0 && st.scene !== 'day') || (!e.it.candles && st.lamp > 0)))
         lights.push([e.x0 + (e.flip ? e.w - src[0] : src[0]), e.y0 + src[1], (e.it.glow || 1) * (e.it.candles ? 1 : st.lamp) * Math.min(1.5, e.s || 1)]);
     }
     for (const [x, y, lv] of lights) this._glow(ctx, x, y, lv);
+    if (st.weather && !st.editing) drawRoomLight(this, ctx, st, st.weather);   // sun through the window, a warm evening
 
     // thought bubble above everything in the room: a care bubble, or the one the mood's art thinks
     let bub = st.bubble && A.bubbles[st.bubble] ? [st.bubble, A.bubble_at] : null;
@@ -236,7 +238,7 @@ export class Renderer {
     if (bub && !st.editing) {
       const bb = A.bubbles[bub[0]], bob = st.bubble ? Math.floor(st.now / 500) % 2 : 0;
       // the bubble keeps its size and moves out with the pet's head as the pet grows
-      let bx = Math.round(pb.ax + (A.pet_cell[0] + bub[1][0] - pb.ax) * ps), by = Math.round(pb.ay + (A.pet_cell[1] + bub[1][1] - pb.ay) * ps);
+      let bx = Math.round(pb.ax + (A.pet_cell[0] + bub[1][0] - pb.ax) * ps), by = Math.round(pb.ay + (A.pet_cell[1] + bub[1][1] - pb.ay) * ps - hop);
       bx = Math.max(0, Math.min(A.canvas[0] - bb.size[0], bx)); by = Math.max(ROOM.ceiling - 20, by);
       this._blit(ctx, bb.file, bx, by - bob, bb.size[0], bb.size[1]);
     }
@@ -257,7 +259,7 @@ export class Renderer {
     const [x0, y0, x1, y1] = M.bar, bw = x1 - x0 + 1;
     if (typeof mt.m === 'number' && !mt.offline) {
       const fill = Math.round(bw * Math.max(0, Math.min(100, mt.m)) / 100);
-      ctx.fillStyle = mt.m < mt.min ? '#e0a33a' : mt.m > mt.max ? '#3d63b8' : '#4fa3d9';
+      ctx.fillStyle = meterColor(mt);
       ctx.fillRect(x0 * k, y0 * k, fill * k, (y1 - y0 + 1) * k);
       ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillRect(x0 * k, y0 * k, fill * k, k);
     }
@@ -285,7 +287,7 @@ export class Renderer {
     }
     return order;
   }
-  _drawPet(ctx, st, pb) {
+  _drawPet(ctx, st, pb, hop = 0) {
     const A = this.art, k = this.k, P = A.pet_pad || [0, 0];
     if (!pb) pb = petBox(A.pet_cell, 1);
     const q = k * pb.size / A.frame[0];            // device pixels per pet pixel at this size
@@ -294,7 +296,9 @@ export class Renderer {
     const a = A.pet[st.mood] || A.pet.idle, fi = this.frameAt(st.mood, st.t0, st.now);
     const c = this.cell.getContext('2d'); c.imageSmoothingEnabled = false;
     c.clearRect(0, 0, this.cell.width, this.cell.height);
-    const sheet = this.img[a.file];
+    const fx = st.calm ? petBlink(st.now) : petFx(st.now, hop);
+    const fxFile = fx === 'blink' ? a.blink : fx === 'left' ? (a.look || [])[0] : fx === 'right' ? (a.look || [])[1] : null;
+    const sheet = this.img[fxFile] || this.img[a.file];
     if (sheet) {
       const fw = sheet.width / a.frames;
       c.drawImage(sheet, fi * fw, 0, fw, sheet.height, 0, 0, sw, sh);
@@ -304,7 +308,7 @@ export class Renderer {
       c.globalCompositeOperation = 'source-atop'; c.fillStyle = `rgba(${r},${g},${b},${al})`;
       c.fillRect(0, 0, sw, sh); c.globalCompositeOperation = 'source-over';
     }
-    ctx.drawImage(this.cell, 0, 0, sw, sh, Math.round((pb.x0 - P[0] * pb.size / A.frame[0]) * k), Math.round((pb.y0 - P[1] * pb.size / A.frame[0]) * k), sw, sh);
+    ctx.drawImage(this.cell, 0, 0, sw, sh, Math.round((pb.x0 - P[0] * pb.size / A.frame[0]) * k), Math.round((pb.y0 - P[1] * pb.size / A.frame[0] - hop) * k), sw, sh);
     this.petHit = pb.hit;
   }
   // Which placed item is under (x, y), front-most first. Uses the drawing order from the last frame.
@@ -327,4 +331,37 @@ export class Renderer {
     if (x >= hx0 && x < hx1 && y >= hy0 && y < hy1) return 'pet';
     return null;
   }
+}
+
+// ---------- little bits of life for the pet ----------
+// All worked out from the clock, so nothing is stored. Times in ms.
+// A blink every 3 to 6 seconds (now and then a double blink).
+export function petBlink(now) {
+  const per = 4200, cyc = Math.floor(now / per), off = (Math.sin(cyc * 12.9898) * 43758.5453 % 1 + 1) % 1;
+  const t = now - cyc * per - off * 1800;
+  return (t >= 0 && t < 130) || (cyc % 4 === 1 && t >= 260 && t < 380) ? 'blink' : null;
+}
+// Now and then a look to one side, then the other, then back. Not while hopping.
+export function petFx(now, hop = 0) {
+  if (hop > 0) return null;
+  const t = now % 26000;
+  if (t > 15000 && t < 16300) return 'left';
+  if (t > 16700 && t < 18000) return 'right';
+  return petBlink(now);
+}
+// A happy bounce after she taps the pet: two little hops, the second smaller. Height in art pixels.
+export function petHop(st) {
+  const d = (st.now || 0) - (st.hopAt || -1e9);
+  if (st.calm || d < 0 || d > 700) return 0;
+  const h = d < 360 ? 6 * Math.sin(Math.PI * d / 360) : 3 * Math.sin(Math.PI * (d - 360) / 340);
+  return Math.max(0, Math.round(h * 2) / 2);
+}
+// The water bar: green when the soil is in the plant's happy range, orange as it gets dry, red when it needs water now,
+// blue when it is too wet.
+export function meterColor({ m, min, max }) {
+  if (typeof min !== 'number' || typeof max !== 'number') return '#4fa3d9';
+  if (m < min) return '#d9483b';
+  if (m > max) return '#3d63b8';
+  if (m < min + Math.max(4, (max - min) * 0.25)) return '#e8962e';
+  return '#5cb85c';
 }

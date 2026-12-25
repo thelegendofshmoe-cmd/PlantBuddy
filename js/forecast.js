@@ -40,6 +40,7 @@ export function windowWeather({ real = null, scene, december, calm, hour = 12, r
     sun: daySky && isDay && scene !== 'rain' && !raining && (!real || (real.cloud || 0) < 60) ? (real ? 1 - (real.cloud || 0) / 100 : 0.7) : 0,
     rainbow: daySky && isDay && !raining && scene !== 'rain' && rainEnded < 20 * 60000 ? 1 - rainEnded / (20 * 60000) : 0,
     glow,
+    hour,
     wind: real ? real.wind : 1.5,
     calm,
   };
