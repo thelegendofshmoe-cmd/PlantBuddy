@@ -55,7 +55,7 @@ async function boot() {
   cv.addEventListener('pointerup', onUp);
   cv.addEventListener('pointercancel', onUp);
   buildDecorBar();
-  $('#sheet-close').onclick = closeSheet; $('#sheet-back').onclick = closeSheet;
+  $('#sheet-close').onclick = closeSheet; $('#sheet-back').onclick = backdropClose;
 
   if (!deviceId && cfg) return pairScreen();
   if (!cfg || deviceId === 'demo') {
@@ -428,7 +428,11 @@ function openSheet(name, arg) {
   if (typeof out === 'function') S.sheet.live = out;
   $('#sheet').hidden = false; $('#sheet-back').hidden = false;
   $('#sheet').scrollTop = 0;
+  S.sheetAt = performance.now();
 }
+// The tap that opened a sheet also sends a click a moment later; on some phones it lands on the
+// dark backdrop and closed the sheet straight away. Ignore backdrop taps for the first half second.
+function backdropClose() { if (performance.now() - (S.sheetAt || 0) > 500) closeSheet(); }
 function closeSheet() { $('#sheet').hidden = true; $('#sheet-back').hidden = true; S.sheet = null; }
 
 SHEETS.care = body => {
