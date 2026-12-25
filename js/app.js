@@ -75,9 +75,10 @@ async function boot() {
 // Pixel-perfect size: a whole number of screen pixels per art pixel.
 function layout() {
   const dpr = devicePixelRatio || 1, A = R.art.canvas;
-  let s = Math.floor(Math.min(innerWidth * dpr / A[0], innerHeight * dpr / A[1]));
-  let w = A[0] * s / dpr, hh = A[1] * s / dpr;
-  if (s < 1) { const f = Math.min(innerWidth / A[0], innerHeight / A[1]); w = A[0] * f; hh = A[1] * f; }
+  // Fill the screen: as big as fits, even if that isn't a whole number of pixels per art pixel.
+  void dpr;
+  const f = Math.min(innerWidth / A[0], innerHeight / A[1]);
+  const w = A[0] * f, hh = A[1] * f;
   Object.assign($('#stage').style, { width: w + 'px', height: hh + 'px' });
   const scene = S.scene || 'day';
   document.body.style.background = `linear-gradient(${R.art.sky[scene] || '#7cc6ee'} 50%, ${R.art.soil} 50%)`;
