@@ -50,7 +50,13 @@ async function boot() {
   await R.load(art, CAT);
   const cv = $('#room'); cv.width = R.W; cv.height = R.H;
   layout(); addEventListener('resize', layout);
-  cv.addEventListener('pointerdown', onDown);
+  cv.addEventListener('pointerdown', e => { S.downAt = performance.now(); onDown(e); });
+  // A sheet opened by a press: on phones the same tap then sends a click to whatever is now under
+  // the finger (a row in the new sheet, or the dark backdrop). Swallow that one click.
+  document.addEventListener('click', e => {
+    if (!e.isTrusted || !S.ghostUntil || performance.now() > S.ghostUntil) return;
+    S.ghostUntil = 0; e.preventDefault(); e.stopPropagation();
+  }, true);
   cv.addEventListener('pointermove', onMove);
   cv.addEventListener('pointerup', onUp);
   cv.addEventListener('pointercancel', onUp);
@@ -429,6 +435,7 @@ function openSheet(name, arg) {
   $('#sheet').hidden = false; $('#sheet-back').hidden = false;
   $('#sheet').scrollTop = 0;
   S.sheetAt = performance.now();
+  if (S.sheetAt - (S.downAt || 0) < 100) S.ghostUntil = S.sheetAt + 700;
 }
 // The tap that opened a sheet also sends a click a moment later; on some phones it lands on the
 // dark backdrop and closed the sheet straight away. Ignore backdrop taps for the first half second.
